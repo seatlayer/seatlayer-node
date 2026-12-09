@@ -502,7 +502,7 @@ app.post('/webhooks/seatlayer', express.raw({ type: 'application/json' }), async
     await handle(event);
     res.sendStatus(200);
   } catch (error) {
-    if (error instanceof WebhookVerificationError) return res.sendStatus(400);
+    if (error instanceof WebhookVerificationError) return res.sendStatus(401);
     throw error;
   }
 });

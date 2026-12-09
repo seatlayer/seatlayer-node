@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: answer `401` (not `400`) to a delivery that fails verification, as the webhook docs do in every language. Comment and README only; nothing in the package's behaviour changes.
+
 ## 0.9.0 (2026-11-11)
 
 - Season seats: `setAsideSeasonBlock` (`POST /v1/seasons/:key/block`), `retrieveSeasonBlock` and

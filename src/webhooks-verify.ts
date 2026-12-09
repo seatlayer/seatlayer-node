@@ -37,7 +37,7 @@ export class WebhookVerificationError extends Error {
  * Verify a delivery and return its parsed payload.
  *
  * Throws `WebhookVerificationError` on any failure — treat that as "this did
- * not come from SeatLayer" and respond 400 without processing it.
+ * not come from SeatLayer" and respond 401 without processing it.
  *
  * NOTE ON REPLAY: deliveries are currently signed over the body only, with no
  * timestamp header and so no tolerance window. Replay protection is therefore
