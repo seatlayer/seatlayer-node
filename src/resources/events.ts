@@ -51,11 +51,51 @@ interface EventUpdateFields {
   endsAt: number | null;
   timezone: string | null;
   locale: string | null;
+  /** When the doors open, in epoch milliseconds. */
+  doorsAt: number | null;
   sectionStates: Record<string, EventSectionState>;
+  /** When online sales open: epoch milliseconds, or ISO 8601 with an offset. */
+  salesOpenAt: EventTime | null;
+  /** When online sales stop. */
+  salesCloseAt: EventTime | null;
+  /** When the event ends by itself. */
+  autoEndAt: EventTime | null;
+  /** 1 to 100. */
+  maxTicketsPerOrder: number | null;
+  /** 1 to 1000. */
+  maxTicketsPerBuyer: number | null;
+  /** Only members signed in through your own login may buy. */
+  membersOnly: boolean;
+  whoCanBook: EventWhoCanBook;
+  /** When guests may choose their seats, and until when they may change them. */
+  seatChoice: { opensAt?: number | null; changeDeadline?: number | null };
+  /** Who sends the guests' links. */
+  guestLinks: { sender: 'seatlayer' | 'organizer' };
+  /** Whether one person in each party chooses everyone's seats. */
+  parties: { chooseTogether: boolean };
+  /** Whether guests may change a seat your team gave them. */
+  teamSeats: 'fixed' | 'changeable';
+  /** On a date of a series: the same seat every date or one for each, and who comes to which. */
+  guestDates: { seat?: 'same' | 'each'; attendance?: 'every' | 'own' };
+  /** What guests read first: one text for each language code, up to 600 characters. */
+  guestInstructions: Record<string, string>;
+}
+
+/** Epoch milliseconds, or an ISO 8601 time with an offset. */
+export type EventTime = number | string;
+
+/** Who may book: everyone, only the guest list, or guests first and then everyone. */
+export type EventWhoCanBook = 'anyone' | 'guests' | 'both';
+
+interface EventUpdateOptions {
+  /** Refuses the change with 409 `event_revision_conflict` when the event was changed since. */
+  expectedEventRevision?: number;
+  /** Emails ticket holders about a new time or venue. Off by default. */
+  notifyBuyers?: boolean;
 }
 
 /** Event updates must contain at least one supported field. */
-export type EventUpdateParams = {
+export type EventUpdateParams = EventUpdateOptions & {
   [K in keyof EventUpdateFields]: Pick<EventUpdateFields, K> & Partial<Omit<EventUpdateFields, K>>;
 }[keyof EventUpdateFields];
 
@@ -145,14 +185,48 @@ export interface EventSalesTransitionResult {
   [key: string]: unknown;
 }
 
+/** A booking fee that depends on the price or the ticket type. */
+export interface EventBookingFeeRule {
+  /** Percent of the ticket's price, in basis points: 500 is 5%. */
+  percentBp?: number | null;
+  /** Lowest and highest fee for one ticket, in minor units. */
+  lowestMinor?: number | null;
+  highestMinor?: number | null;
+  /**
+   * Ticket types with their own fee, up to 500. Without a `tierId` it is the whole category; a part
+   * left out is the category's, else the event's.
+   */
+  types?: Array<{
+    categoryKey: string;
+    tierId?: string | null;
+    fixedMinor?: number | null;
+    percentBp?: number | null;
+  }> | null;
+}
+
 export interface EventBookingFee {
   bookingFeeMinor: number | null;
+  bookingFeeRule: EventBookingFeeRule | null;
+  /** The fee each ticket type pays now. */
+  prices: Array<{
+    categoryKey: string;
+    tierId: string | null;
+    priceMinor: number;
+    bookingFeeMinor: number;
+    [key: string]: unknown;
+  }>;
   currency: string | null;
   confirmedOrders: number;
   editable: boolean;
   available: boolean;
   reason: string | null;
   [key: string]: unknown;
+}
+
+/** A ticket type a discount code works for; without a `tierId`, the whole category. */
+export interface EventDiscountCodeTicketType {
+  categoryKey: string;
+  tierId?: string | null;
 }
 
 export interface EventDiscountCode {
@@ -165,6 +239,11 @@ export interface EventDiscountCode {
   startsAt: number | null;
   endsAt: number | null;
   maxUses: number | null;
+  /** The ticket types it works for; null is all of them. */
+  ticketTypes: EventDiscountCodeTicketType[] | null;
+  /** Tickets an order needs for the code. */
+  minTickets: number | null;
+  oncePerCustomer: boolean;
   state: string;
   status: string;
   uses: number;
@@ -185,6 +264,12 @@ export interface CreateEventDiscountCodeParams {
   endsAt?: number | null;
   maxUses?: number | null;
   active?: boolean;
+  /** Limits the code to some ticket types; null is all of them. */
+  ticketTypes?: EventDiscountCodeTicketType[] | null;
+  /** Tickets an order needs for the code: 1 to 100. */
+  minTickets?: number | null;
+  /** Whether each buyer can use the code once only. */
+  oncePerCustomer?: boolean;
 }
 
 export interface UpdateEventDiscountCodeParams extends Partial<CreateEventDiscountCodeParams> {
@@ -502,6 +587,22 @@ export class Events {
     mode?: KeyMode;
     /** Live-inventory region nearest the venue. Defaults to Western Europe. */
     region?: EventHostingRegion;
+    /** Stops online sales at this time. */
+    salesCloseAt?: EventTime | null;
+    /** Ends the event at this time. */
+    autoEndAt?: EventTime | null;
+    /**
+     * `guests` and `both` are for guest lists, and need `buyerCheckout: 'seatlayer'` or
+     * `bookingMode: 'free'`; else 422 `who_can_book_needs_seatlayer_checkout`.
+     */
+    whoCanBook?: EventWhoCanBook;
+    /** `free` makes bookings nobody pays for, on an event that starts in setup, with sales closed. */
+    bookingMode?: 'paid' | 'free';
+    /**
+     * `seatlayer` lets SeatLayer checkout take the payment, on an event that starts in setup.
+     * Without it your server books the seats, and the event is live at once.
+     */
+    buyerCheckout?: EventBuyerCheckout;
   }, options: { idempotencyKey?: string } = {}): Promise<EventEnvelope> {
     return this.#http.postWithHeaderReplay('/v1/events', {
       body: params,
@@ -535,6 +636,7 @@ export class Events {
     );
   }
 
+  /** Change an event. Only the fields you send change; `null` clears one that can be empty. */
   update(eventKey: string, params: EventUpdateParams): Promise<EventEnvelope> {
     return this.#http.patch(`/v1/events/${encodeURIComponent(eventKey)}`, { body: params });
   }
@@ -714,8 +816,16 @@ export class Events {
     return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/booking-fee`);
   }
 
-  /** Set an event's booking fee in minor units, or clear it with `null`. Sent once. */
-  replaceEventBookingFee(eventKey: string, params: { bookingFeeMinor: number | null }): Promise<EventBookingFee> {
+  /**
+   * Set an event's booking fee in minor units, or clear it with `null`. A `bookingFeeRule` makes it
+   * depend on the price or the ticket type, with `bookingFeeMinor` as its fixed part; `null` goes
+   * back to that part alone, and leaving the rule out keeps a saved one while the number does not
+   * change. Sent once.
+   */
+  replaceEventBookingFee(eventKey: string, params: {
+    bookingFeeMinor: number | null;
+    bookingFeeRule?: EventBookingFeeRule | null;
+  }): Promise<EventBookingFee> {
     return this.#http.put(`/v1/events/${encodeURIComponent(eventKey)}/booking-fee`, { body: params });
   }
 

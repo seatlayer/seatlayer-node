@@ -496,8 +496,10 @@ describe('webhook event names', () => {
       'season.performance.cancelled', 'season.performance.rescheduled', 'season.bulk_action.completed',
       'season.block.ready', 'season.block.released',
       'season.order.paid', 'season.order.refunded', 'series.created', 'series.dates_added',
+      'customer.email_news_removed', 'guest.added', 'guest.seat_chosen', 'guest.seat_changed',
+      'guest.released', 'guest.removed', 'ticket.checked_in',
     ] as const satisfies readonly WebhookEventName[];
-    expect(new Set(names).size).toBe(58);
+    expect(new Set(names).size).toBe(65);
     // Every member of the union is listed above: nothing is left over.
     expectTypeOf<Exclude<WebhookEventName, (typeof names)[number]>>().toEqualTypeOf<never>();
   });

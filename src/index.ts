@@ -66,9 +66,12 @@ export class SeatLayer {
     this.workspaces = new Workspaces(this.#http);
   }
 
-  /** Dependency-aware readiness probe. Unauthenticated upstream. */
-  ready(): Promise<ReadinessReport> {
-    return this.#http.get('/health/ready');
+  /**
+   * Dependency-aware readiness probe. Unauthenticated upstream. `deep` also checks the services
+   * behind the API.
+   */
+  ready(options: { deep?: boolean } = {}): Promise<ReadinessReport> {
+    return this.#http.get('/health/ready', { query: { deep: options.deep ? 1 : undefined } });
   }
 
   /** Check the secret key and read the organization, mode and scopes it belongs to. */
@@ -86,7 +89,14 @@ export class SeatLayer {
   }
 }
 
-export { verifyWebhook, WebhookVerificationError, type VerifyWebhookOptions } from './webhooks-verify.js';
+export {
+  verifyTimedWebhook,
+  verifyWebhook,
+  WebhookVerificationError,
+  type VerifyTimedWebhookOptions,
+  type VerifyWebhookOptions,
+} from './webhooks-verify.js';
+export type { WebhookTestResult } from './resources/webhooks.js';
 export {
   SeatLayerError,
   SeatLayerAuthError,
@@ -212,6 +222,7 @@ export {
   type SeasonRenewalCheckoutStarted,
   type DeclineSeasonRenewalOfferParams,
   type SeasonValidation,
+  type ValidateSeasonParams,
   type WaitForSeasonLifecycleOptions,
 } from './resources/seasons.js';
 export {
@@ -222,6 +233,7 @@ export type {
   PanoramaManifestJob,
   PanoramaManifestJobDetail,
   PanoramaManifestJobStarted,
+  UpdateChartParams,
 } from './resources/charts.js';
 export type {
   CreateCustomerHandoffParams,
@@ -271,6 +283,7 @@ export type {
   BlockBestAvailableResult,
   InventoryBookingChangeListOptions,
   InventoryBookingChangePage,
+  InventoryBookingListOptions,
   PutUpForResaleParams,
   PutUpForResaleResult,
   RemoveFromResaleResult,
@@ -297,6 +310,7 @@ export type {
   ChannelCounts,
   ChannelListResult,
   ChannelPreviewAudience,
+  ChannelPriceOverride,
   ChannelReport,
   ChannelReportEnvelope,
   ChannelReportResult,
@@ -311,6 +325,7 @@ export type {
   CopyEventParams,
   CreateEventDiscountCodeParams,
   EventBookingFee,
+  EventBookingFeeRule,
   EventBuyerCheckout,
   EventBuyerCheckoutOption,
   EventBuyerCheckoutReplaceResult,
@@ -320,6 +335,7 @@ export type {
   EventCheckInListOptions,
   EventCheckInPage,
   EventDiscountCode,
+  EventDiscountCodeTicketType,
   EventGroup,
   EventGroupBookings,
   EventGroupDiscountInput,
@@ -336,7 +352,9 @@ export type {
   EventSalesState,
   EventSalesTransitionResult,
   EventTierPrice,
+  EventTime,
   EventUpdateParams,
+  EventWhoCanBook,
   PosterImage,
   SeatPriceList,
   SeatPriceSet,

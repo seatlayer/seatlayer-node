@@ -166,9 +166,16 @@ export interface SeasonSelectionParams {
   sourcePerformanceGroupKeys?: string[];
 }
 
+export interface ValidateSeasonParams extends SeasonSelectionParams {
+  /** The workspace to check in. Left out, it is the dates' own. */
+  workspaceId?: string;
+}
+
 export interface CreateSeasonParams extends SeasonSelectionParams {
   name: string;
   edition?: string | null;
+  /** The workspace the season is made in. Left out, it is the dates' own. */
+  workspaceId?: string;
   /** The season's mode, `live` or `test`; every date must be in the same mode. */
   mode?: 'live' | 'test';
   /** Each date also sells its own single tickets once the season is on sale. Default false: Season only. */
@@ -393,6 +400,15 @@ export interface CreateSeasonAmendmentParams {
   refund?: 'none' | 'per_date';
   /** With a refund: kept on the job. */
   reason?: string;
+  /** Names the package when more than one is published. */
+  planActivationId?: string;
+  eventKeys?: string[];
+  /**
+   * Emails everyone with a ticket for the date about a `cancel`, a `postpone` or a new time. Off by
+   * default, except for the new time of a date whose `postpone` was emailed; `false` turns that off
+   * too.
+   */
+  notifyCustomers?: boolean;
 }
 
 export interface SeasonAmendment {
@@ -440,6 +456,8 @@ export interface SeasonOutboxOccurrence {
   occurrenceId: string; eventName: string; payloadSha256: string;
   payload: Record<string, unknown>; createdAt: number; deliveredAt: number | null;
   replayedAt: number | null; replayCount: number;
+  /** Only in the `undelivered` list. */
+  deliveryState?: 'failed' | 'not_delivered' | 'no_receiver' | 'still_to_deliver';
 }
 
 export interface SeasonAuditEntry {
@@ -518,6 +536,11 @@ export interface CreateSeasonPerformancesParams {
   durationMinutes?: number | null;
   region?: EventHostingRegion;
   attachToPlanKeys?: string[];
+  /**
+   * With `attachToPlanKeys` on a published season: emails each holder who gets a ticket for the new
+   * dates. Off by default.
+   */
+  notifyCustomers?: boolean;
 }
 
 export interface SeasonPackageResult extends SeasonPerformanceList {
@@ -805,6 +828,8 @@ export interface UpdateSeasonParams {
   audience?: 'embed_only' | 'public';
   /** Turned on while on sale, each upcoming date's own sales open through its readiness checks; off, they stop. */
   singleTickets?: boolean;
+  /** Turns `singleTickets` on by itself at this time: ISO 8601 with an offset. `null` cancels it. */
+  singleTicketsAt?: string | null;
   /**
    * `block` turns season seats on for this season; `per_hold` turns them off again, refused with
    * `409 season_block_exists` once seats are set aside. It does not change `revision`. Refused with
@@ -1084,7 +1109,7 @@ export class Seasons {
   }
 
   /** Read-only preflight. It never creates or mutates a Season. */
-  validateSeason(params: SeasonSelectionParams): Promise<SeasonValidation> {
+  validateSeason(params: ValidateSeasonParams): Promise<SeasonValidation> {
     return this.#http.post('/v1/seasons/validate', { body: params });
   }
 
@@ -1213,6 +1238,12 @@ export class Seasons {
   createSeasonBuyerAccessSession(seasonKey: string, params: {
     allowedOrigin: string; includePublic: boolean; expiresInSeconds?: number;
     maxQuantity?: number | null; buyerRef?: string | null;
+    /** Picks the package when more than one is published. */
+    planActivationId?: string;
+    /** `sale` (the default), or `rehearsal` to try the sale before it opens. */
+    purpose?: 'sale' | 'rehearsal';
+    /** The buyer's email and name, to prefill SeatLayer checkout. */
+    buyerEmail?: string | null; buyerName?: string | null;
   }): Promise<SeasonBuyerAccessReveal> {
     return this.#http.post(`/v1/seasons/${pathPart(seasonKey)}/buyer-access-sessions`, { body: params });
   }
@@ -1355,8 +1386,13 @@ export class Seasons {
     );
   }
 
-  listSeasonOccurrences(seasonKey: string): Promise<{ occurrences: SeasonOccurrence[] }> {
-    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/occurrences`);
+  /** List a package's dates. Name it when the Season has more than one published package. */
+  listSeasonOccurrences(
+    seasonKey: string, options: { planActivationId?: string } = {},
+  ): Promise<{ occurrences: SeasonOccurrence[] }> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/occurrences`, {
+      query: { planActivationId: options.planActivationId },
+    });
   }
 
   /**
@@ -1402,10 +1438,17 @@ export class Seasons {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/support-lookups`, { query });
   }
 
-  listSeasonOutbox(seasonKey: string): Promise<{
+  /**
+   * List a Season's newest 100 webhook events. `state: 'undelivered'` lists every event not
+   * delivered yet, 50 a page: send `nextCursor` as `cursor` for the next one.
+   */
+  listSeasonOutbox(seasonKey: string, options: { state?: 'undelivered'; cursor?: string } = {}): Promise<{
     outbox: SeasonOutboxOccurrence[]; undelivered: number; truncated: boolean;
+    nextCursor?: string | null;
   }> {
-    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/outbox`);
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/outbox`, {
+      query: { state: options.state, cursor: options.cursor },
+    });
   }
 
   replaySeasonOutbox(seasonKey: string, occurrenceId: string): Promise<{ occurrence: SeasonOutboxOccurrence }> {
@@ -1434,7 +1477,14 @@ export class Seasons {
    */
   createSeasonHolderImportFromSeason(
     seasonKey: string,
-    params: { sourceSeasonId: string; successorPlanActivationId: string; dryRun?: boolean },
+    params: {
+      sourceSeasonId: string; successorPlanActivationId: string; dryRun?: boolean;
+      /**
+       * Which new package each old one renews into, by plan activation id, when the Season sells
+       * more than one.
+       */
+      packageMap?: Record<string, string>;
+    },
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
   ): Promise<{ import: SeasonHolderImportFromSeason } | { job: SeasonBulkJob }> {
     return this.#http.postWithHeaderReplay(`/v1/seasons/${pathPart(seasonKey)}/imports/from-season`, {
@@ -1568,12 +1618,13 @@ export class Seasons {
 
   /**
    * Add a performance to a published package and extend its holders' allocations.
+   * `notifyCustomers` emails each holder who gets a ticket for it; off by default.
    * Retried safely with one Idempotency-Key; a 202 carries the background `job`.
    */
   attachSeasonPlanPerformance(
     seasonKey: string,
     planKey: string,
-    params: { eventKey: string },
+    params: { eventKey: string; notifyCustomers?: boolean },
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
   ): Promise<SeasonPlanPerformanceAttachResult> {
     return this.#http.postWithHeaderReplay(
@@ -1584,18 +1635,22 @@ export class Seasons {
 
   /**
    * Remove a performance from a published package and release its allocations.
+   * `notifyCustomers` emails each holder whose ticket for it stops working; off by default.
    * Retried safely with one Idempotency-Key; a 202 carries the background `job`.
    */
   deleteSeasonPlanPerformance(
     seasonKey: string,
     planKey: string,
     eventKey: string,
-    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+    options: { notifyCustomers?: boolean; idempotencyKey?: string; signal?: AbortSignal } = {},
   ): Promise<SeasonPlanPerformanceRemoveResult> {
     return this.#http.mutationWithHeaderReplay(
       'DELETE',
       `/v1/seasons/${pathPart(seasonKey)}/plans/${pathPart(planKey)}/performances/${pathPart(eventKey)}`,
-      { idempotencyKey: options.idempotencyKey, signal: options.signal },
+      {
+        query: { notifyCustomers: options.notifyCustomers },
+        idempotencyKey: options.idempotencyKey, signal: options.signal,
+      },
     );
   }
 

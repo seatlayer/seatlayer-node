@@ -220,6 +220,10 @@ export interface HoldLineItem {
   channelId?: string | null;
   accessSource?: AccessSource;
   releaseId?: string | null;
+  /** The channel price list the price came from. */
+  channelPricingVersion?: number;
+  /** The suite the object is in. */
+  suite?: { id: string; name: string };
 }
 
 export interface HoldResult {
@@ -550,6 +554,7 @@ export type WebhookEventName =
   | 'object.resale.sold'
   | 'customer.created'
   | 'customer.email_changed'
+  | 'customer.email_news_removed'
   | 'order.paid'
   | 'order.refunded'
   | 'order.cancelled'
@@ -594,7 +599,13 @@ export type WebhookEventName =
   | 'season.order.paid'
   | 'season.order.refunded'
   | 'series.created'
-  | 'series.dates_added';
+  | 'series.dates_added'
+  | 'guest.added'
+  | 'guest.seat_chosen'
+  | 'guest.seat_changed'
+  | 'guest.released'
+  | 'guest.removed'
+  | 'ticket.checked_in';
 
 export interface Webhook {
   id: string;
@@ -608,6 +619,17 @@ export interface Webhook {
   environment: string | null;
   /** Successful delivery percentage over the trailing seven days. */
   uptime7d: number | null;
+  /**
+   * `pending` waits for its first test. `auto_paused` was paused by SeatLayer after too many
+   * failures.
+   */
+  status: 'active' | 'pending' | 'auto_paused' | 'paused';
+  verifiedAt: number | null;
+  pausedAt: number | null;
+  failingSince: number | null;
+  failedTries: number;
+  /** What your address last answered, and when. */
+  lastAnswer: { status: number; at: number } | null;
   [key: string]: unknown;
 }
 
@@ -637,6 +659,8 @@ export interface WebhookDelivery {
 export type ManageCapability =
   | 'event:view'
   | 'event:block'
+  | 'event:categories:manage'
+  | 'event:tables:manage'
   | 'event:cancel'
   | 'event:reports'
   | 'event:orders:read'

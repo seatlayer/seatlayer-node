@@ -10,6 +10,17 @@ export interface WebhookReplayResult {
   [key: string]: unknown;
 }
 
+/** What your address answered to a test delivery. */
+export interface WebhookTestResult {
+  /** The HTTP status your address answered. */
+  status: number;
+  ok: boolean;
+  event: string;
+  responseBody?: string | null;
+  errorMessage?: string;
+  [key: string]: unknown;
+}
+
 export class Webhooks {
   #http: HttpClient;
 
@@ -34,6 +45,17 @@ export class Webhooks {
 
   delete(webhookId: string): Promise<{ ok: true }> {
     return this.#http.delete(`/v1/webhooks/${encodeURIComponent(webhookId)}`);
+  }
+
+  /**
+   * Send a test delivery and read what your address answered. A webhook that waits for its first
+   * test, or that SeatLayer paused after too many failures, turns on when the test works. Sent once.
+   *
+   * This is `verifyWebhook` in the API reference. The function `verifyWebhook` checks a delivery's
+   * signature.
+   */
+  sendTest(webhookId: string): Promise<{ sub: Webhook; test: WebhookTestResult }> {
+    return this.#http.post(`/v1/webhooks/${encodeURIComponent(webhookId)}/verify`);
   }
 
   /** Replacement secret is returned once; subscription identity/history remain unchanged. */

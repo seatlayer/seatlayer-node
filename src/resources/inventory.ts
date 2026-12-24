@@ -93,6 +93,20 @@ export interface ResaleSummary {
   [key: string]: unknown;
 }
 
+export interface InventoryBookingListOptions {
+  /** Searches the booking reference, seat label or section. */
+  q?: string;
+  state?: InventoryBookingState;
+  /** A sales channel's id, or `public` for seats sold with no channel. */
+  channel?: string;
+  /** Booked at or after, in epoch milliseconds. */
+  from?: number;
+  /** Booked before, in epoch milliseconds. */
+  to?: number;
+  limit?: number;
+  cursor?: string;
+}
+
 export interface InventoryBookingChangeListOptions {
   /** The `checkpoint` or `nextAfter` of an earlier answer. */
   after?: number;
@@ -171,6 +185,10 @@ export class Inventory {
     qty: number;
     categoryKey?: string;
     zoneId?: string;
+    /** Picks objects close to these ones: 1 to 10 labels. */
+    nearLabels?: string[];
+    /** Starts from the aisle. */
+    preferAisle?: boolean;
     ttlMs?: number;
   }, options: { idempotencyKey?: string } = {}): Promise<BestAvailableHoldResult> {
     return this.#http.post(this.#path(eventKey, '/best-available'), {
@@ -182,6 +200,8 @@ export class Inventory {
         channelIds: params.channelIds,
         ignoreChannelRestrictions: params.ignoreChannelRestrictions,
         reason: params.reason,
+        nearLabels: params.nearLabels,
+        preferAisle: params.preferAisle,
       },
       idempotencyKey: options.idempotencyKey,
     });
@@ -199,6 +219,10 @@ export class Inventory {
     bookingRef: string;
     categoryKey?: string;
     zoneId?: string;
+    /** Picks objects close to these ones: 1 to 10 labels. */
+    nearLabels?: string[];
+    /** Starts from the aisle. */
+    preferAisle?: boolean;
   }, options: { idempotencyKey?: string } = {}): Promise<BestAvailableBookResult> {
     const bookingRef = normalizedBookingRef(params.bookingRef);
     const result = await this.#http.post<Omit<BestAvailableBookResult, 'bookingRef'>>(
@@ -211,6 +235,8 @@ export class Inventory {
         channelIds: params.channelIds,
         ignoreChannelRestrictions: params.ignoreChannelRestrictions,
         reason: params.reason,
+        nearLabels: params.nearLabels,
+        preferAisle: params.preferAisle,
       },
       idempotencyKey: options.idempotencyKey,
     });
@@ -263,6 +289,10 @@ export class Inventory {
     labels?: string[];
     /** Stable order reference used to reconcile and safely repeat the booking. */
     bookingRef: string;
+    /**
+     * Books seats set aside with `blockBestAvailable`. Send it with `labels` and without `holdId`.
+     */
+    blockRef?: string;
   }, options: { idempotencyKey?: string } = {}): Promise<BookResult> {
     const bookingRef = normalizedBookingRef(params.bookingRef);
     const result = await this.#http.post<Omit<BookResult, 'bookingRef'>>(this.#path(eventKey, '/book'), {
@@ -273,6 +303,7 @@ export class Inventory {
         channelIds: params.channelIds,
         ignoreChannelRestrictions: params.ignoreChannelRestrictions,
         reason: params.reason,
+        blockRef: params.blockRef,
       },
       idempotencyKey: options.idempotencyKey,
     });
@@ -302,12 +333,17 @@ export class Inventory {
   }
 
   /** Hold inventory back from sale (house seats, holds for production). */
-  block(eventKey: string, params: { labels: string[]; releaseAt?: number | null }): Promise<{
+  block(eventKey: string, params: {
+    labels: string[];
+    releaseAt?: number | null;
+    /** Kept in the event's log, up to 280 characters. */
+    reason?: string;
+  }): Promise<{
     ok: true;
     blocked: string[];
   }> {
     return this.#http.post(this.#path(eventKey, '/block'), {
-      body: { labels: params.labels, releaseAt: params.releaseAt },
+      body: { labels: params.labels, releaseAt: params.releaseAt, reason: params.reason },
     });
   }
 
@@ -335,13 +371,8 @@ export class Inventory {
   }
 
   /** Page stable booking-reference history for reconciliation and support. */
-  listBookings(eventKey: string, options: {
-    q?: string;
-    state?: InventoryBookingState;
-    limit?: number;
-    cursor?: string;
-  } = {}): Promise<InventoryBookingPage> {
-    return this.#http.get(this.#path(eventKey, '/bookings'), { query: options });
+  listBookings(eventKey: string, options: InventoryBookingListOptions = {}): Promise<InventoryBookingPage> {
+    return this.#http.get(this.#path(eventKey, '/bookings'), { query: { ...options } });
   }
 
   /** Retrieve one booking plus its bounded lifecycle audit trail. */
@@ -352,12 +383,7 @@ export class Inventory {
   }
 
   /** Public-manifest operation-id alias for `listBookings`. */
-  listInventoryBookings(eventKey: string, options: {
-    q?: string;
-    state?: InventoryBookingState;
-    limit?: number;
-    cursor?: string;
-  } = {}): Promise<InventoryBookingPage> {
+  listInventoryBookings(eventKey: string, options: InventoryBookingListOptions = {}): Promise<InventoryBookingPage> {
     return this.listBookings(eventKey, options);
   }
 

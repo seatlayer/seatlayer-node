@@ -152,6 +152,13 @@ export interface CreatePerformanceGroupParams {
   name: string;
   eventKeys: string[];
   externalRef?: string | null;
+  /** `fixed` (the default) sells the whole run; with `flexible_dates` a buyer chooses some dates. */
+  inclusionMode?: 'fixed' | 'flexible_dates';
+  /** The same seat on every date, or one chosen for each. */
+  selectionMode?: 'same_seat' | 'per_performance';
+  audience?: 'private' | 'unlisted' | 'public';
+  /** `seatlayer`: SeatLayer checkout sells it. */
+  checkoutMode?: 'seatlayer' | 'integrator' | null;
 }
 
 export interface CreatePerformanceGroupBuyerAccessSessionParams {

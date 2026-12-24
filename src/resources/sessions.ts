@@ -68,6 +68,8 @@ export class Sessions {
     };
     features?: Record<string, unknown>;
     expiresInSeconds?: number;
+    /** The Designer's language, for example `de`. */
+    locale?: string;
   }): Promise<{ session: DesignerSession }> {
     return this.#http.post('/v1/designer/sessions', { body: params });
   }

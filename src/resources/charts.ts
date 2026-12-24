@@ -62,6 +62,18 @@ export interface PanoramaManifestJobStarted {
   [key: string]: unknown;
 }
 
+interface ChartMetadataFields {
+  name?: string;
+  /** How many problems your own check found; kept with the chart. */
+  issues?: number;
+  externalRef?: string | null;
+}
+
+/** A new document with its concurrency token, or metadata alone. */
+export type UpdateChartParams =
+  | (ChartMetadataFields & { doc: Record<string, unknown>; expectedUpdatedAt: number })
+  | (ChartMetadataFields & { doc?: undefined; expectedUpdatedAt?: undefined });
+
 export interface PanoramaManifestJobDetail {
   job: PanoramaManifestJob;
   rows: Array<{
@@ -141,9 +153,9 @@ export class Charts {
   }
 
   /**
-   * Replace a chart document.
+   * Replace a chart document, or change only its name, issue count or external reference.
    *
-   * `expectedUpdatedAt` is required by the API for optimistic concurrency and
+   * With a `doc`, `expectedUpdatedAt` is required by the API for optimistic concurrency and
    * is not optional here either: without it two concurrent writers silently
    * overwrite each other, and a seat map is exactly the kind of document where
    * that loses work. Read it from `retrieve()` immediately before writing.
@@ -151,11 +163,7 @@ export class Charts {
    * The Designer is the authoring surface. Reach for this for bulk programmatic
    * edits and migrations, not for drawing.
    */
-  update(chartId: string, params: {
-    doc: Record<string, unknown>;
-    expectedUpdatedAt: number;
-    name?: string;
-  }): Promise<{ meta: ChartMeta }> {
+  update(chartId: string, params: UpdateChartParams): Promise<{ meta: ChartMeta }> {
     return this.#http.put(`/v1/charts/${encodeURIComponent(chartId)}`, { body: params });
   }
 
