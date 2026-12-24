@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-24)
 
-- Docs: answer `401` (not `400`) to a delivery that fails verification, as the webhook docs do in every language. Comment and README only; nothing in the package's behaviour changes.
+- Fixed: an answer cut half-way through its body came out as a raw `TypeError: terminated`, and a
+  read was not retried. It is now a `SeatLayerConnectionError`, and reads and exact-replay
+  mutations retry it. A success that is not JSON is a `SeatLayerConnectionError` too.
+- `Retry-After` is honoured on a `503` as well as a `429`: up to 10 and 60 seconds. When the API
+  asks for longer, the error comes back at once instead of blocking your request for that long.
+- Aborting the `signal` now also ends a wait between two attempts.
+- The `User-Agent` header carries the version (`@seatlayer/server/0.11.0`).
+- Docs: answer `401` (not `400`) to a webhook delivery that fails verification.
 
 ## 0.9.0 (2026-11-11)
 
