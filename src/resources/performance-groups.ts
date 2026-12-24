@@ -164,6 +164,23 @@ export interface CreatePerformanceGroupBuyerAccessSessionParams {
   partnerRef?: string;
 }
 
+export interface UpdatePerformanceGroupParams {
+  /** Revision from the latest performance group read. */
+  expectedRevision: number;
+  /** New name. */
+  name?: string;
+  /** Your own reference, or null to clear it. */
+  externalRef?: string | null;
+  /** `same_seat` or `per_performance`. */
+  selectionMode?: 'same_seat' | 'per_performance';
+  /** `private`, `unlisted` or `public`. */
+  audience?: 'private' | 'unlisted' | 'public';
+  /** `closed`, `open` or `paused`. */
+  salesState?: 'closed' | 'open' | 'paused';
+  /** `seatlayer`, `integrator`, or null to clear it. */
+  checkoutMode?: 'seatlayer' | 'integrator' | null;
+}
+
 /**
  * Fixed-run lifecycle, trusted hold inspection, and host-authorized booking.
  *
@@ -205,6 +222,19 @@ export class PerformanceGroups {
 
   retrievePerformanceGroup(performanceGroupKey: string): Promise<{ performanceGroup: PerformanceGroupDetail }> {
     return this.#http.get(`/v1/performance-groups/${encodeURIComponent(performanceGroupKey)}`);
+  }
+
+  /**
+   * Update a performance group's name and sales settings. The expected revision stops two writers
+   * overwriting each other. Sent once.
+   */
+  updatePerformanceGroup(
+    performanceGroupKey: string,
+    params: UpdatePerformanceGroupParams,
+  ): Promise<{ performanceGroup: PerformanceGroupDetail }> {
+    return this.#http.patch(`/v1/performance-groups/${encodeURIComponent(performanceGroupKey)}`, {
+      body: params,
+    });
   }
 
   /** Delete only a draft group. Active and closed runs retain their audit identity. */

@@ -1,6 +1,15 @@
 import type { HttpClient } from '../http.js';
 import type { Webhook, WebhookDelivery, WebhookEventName } from '../types.js';
 
+export interface WebhookReplayResult {
+  ok: true;
+  deliveryId: string;
+  /** The HTTP status your endpoint answered. */
+  status: number;
+  delivered: boolean;
+  [key: string]: unknown;
+}
+
 export class Webhooks {
   #http: HttpClient;
 
@@ -40,5 +49,12 @@ export class Webhooks {
     return this.#http.get(`/v1/webhooks/${encodeURIComponent(webhookId)}/deliveries`, {
       query: options,
     });
+  }
+
+  /** Send one stored delivery again, to its own webhook only. Sent once. */
+  replayDelivery(webhookId: string, deliveryId: string): Promise<WebhookReplayResult> {
+    return this.#http.post(
+      `/v1/webhooks/${encodeURIComponent(webhookId)}/deliveries/${encodeURIComponent(deliveryId)}/retry`,
+    );
   }
 }

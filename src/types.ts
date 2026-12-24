@@ -2,6 +2,22 @@
 
 export type KeyMode = 'live' | 'test';
 
+/** What a secret key belongs to and may do. */
+export interface KeyIdentity {
+  organization: { id: string; name: string | null; [key: string]: unknown };
+  key: {
+    id: string;
+    label: string | null;
+    mode: KeyMode;
+    environment: string | null;
+    /** `null` when the key may do everything. */
+    scopes: string[] | null;
+    [key: string]: unknown;
+  };
+  modules: { guestLists: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
 export type ReadinessState = 'healthy' | 'degraded' | 'unavailable';
 
 export interface ReadinessReport {

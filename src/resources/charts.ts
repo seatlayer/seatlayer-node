@@ -32,6 +32,49 @@ export interface CopyChartOptions {
   idempotencyKey?: string;
 }
 
+export interface CreatePanoramaManifestJobParams {
+  /** The manifest itself, up to 2 MiB. */
+  text: string;
+  /** `csv` or `json`. */
+  format: 'csv' | 'json';
+  /** `updatedAt` of the chart draft the manifest was made for. */
+  expectedUpdatedAt: number;
+}
+
+export interface PanoramaManifestJob {
+  id: string;
+  chartId: string;
+  expectedUpdatedAt: number;
+  format: 'csv' | 'json';
+  state: 'queued' | 'processing' | 'ready' | 'applied' | 'failed' | 'cancelled';
+  progress: { rows: number; ready: number; failed: number; [key: string]: unknown };
+  attempts: number;
+  createdAt: number;
+  updatedAt: number;
+  appliedUpdatedAt: number | null;
+  [key: string]: unknown;
+}
+
+export interface PanoramaManifestJobStarted {
+  job: PanoramaManifestJob;
+  /** The same manifest was already sent for this draft: this is that job. */
+  deduplicated: boolean;
+  [key: string]: unknown;
+}
+
+export interface PanoramaManifestJobDetail {
+  job: PanoramaManifestJob;
+  rows: Array<{
+    rowNumber: number;
+    scope: 'venue' | 'floor' | 'section' | 'row' | 'seat';
+    key: string;
+    state: 'pending' | 'processing' | 'ready' | 'failed';
+    error: { code: string; message: string | null; [key: string]: unknown } | null;
+    [key: string]: unknown;
+  }>;
+  [key: string]: unknown;
+}
+
 /**
  * Charts are the seat-map definitions events are created from.
  *
@@ -148,5 +191,23 @@ export class Charts {
   /** Publish the draft. An event can only be created from a published chart. */
   publish(chartId: string): Promise<{ meta: ChartMeta }> {
     return this.#http.post(`/v1/charts/${encodeURIComponent(chartId)}/publish`);
+  }
+
+  /**
+   * Start a job that adds seat-view panoramas to a chart draft from a CSV or JSON manifest. Sending
+   * the same manifest again for the same draft answers the job that is already there. Sent once.
+   */
+  createPanoramaManifestJob(
+    chartId: string,
+    params: CreatePanoramaManifestJobParams,
+  ): Promise<PanoramaManifestJobStarted> {
+    return this.#http.post(`/v1/charts/${encodeURIComponent(chartId)}/panorama-manifests`, { body: params });
+  }
+
+  /** Read a panorama manifest job's state and rows. */
+  retrievePanoramaManifestJob(chartId: string, jobId: string): Promise<PanoramaManifestJobDetail> {
+    return this.#http.get(
+      `/v1/charts/${encodeURIComponent(chartId)}/panorama-manifests/${encodeURIComponent(jobId)}`,
+    );
   }
 }

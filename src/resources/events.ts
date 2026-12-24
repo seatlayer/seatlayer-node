@@ -192,6 +192,251 @@ export interface UpdateEventDiscountCodeParams extends Partial<CreateEventDiscou
   state?: 'active' | 'paused';
 }
 
+export interface CopyEventParams {
+  /** The copy's name. */
+  name?: string;
+  /** The copy's event key. */
+  slug?: string;
+  /** The copy's start in epoch milliseconds, or null for none. */
+  startsAt?: number | null;
+  /** Whether to carry the seats you blocked. Defaults to true. */
+  copyBlocks?: boolean;
+  /** Whether to carry channels and their seats, never their access links. Defaults to false. */
+  copyChannels?: boolean;
+}
+
+export interface UnarchiveEventResult {
+  status: 'active';
+  state: EventSalesState;
+  revision: number;
+  changed: boolean;
+  [key: string]: unknown;
+}
+
+/** One ticket type's price in a category. */
+export interface EventTierPrice {
+  /** Ticket type id. */
+  id: string;
+  /** Price in major currency units. */
+  price: number;
+}
+
+/** One category's price, or its ticket types' prices. */
+export interface EventCategoryPrice {
+  /** Category key. */
+  key: string;
+  /** Price in major currency units, for a category without ticket types. */
+  price?: number | null;
+  /** Prices of the category's ticket types. */
+  tiers?: EventTierPrice[];
+}
+
+export interface UpdateEventPricingParams {
+  /** Revision from the latest pricing read. */
+  expectedRevision: number;
+  /** Every category of the event, with its price or its ticket types' prices. */
+  categories: EventCategoryPrice[];
+}
+
+export interface EventPricing {
+  /** Send it back as `expectedRevision`. */
+  revision: number;
+  currency: string;
+  catalog: {
+    categories: Array<{
+      key: string;
+      label: string;
+      price: number | null;
+      tiers: Array<{ id: string; name: string; price: number; [key: string]: unknown }>;
+      /** Whether the prices are the event's own or still follow the chart. */
+      source: 'event' | 'chart';
+      used: boolean;
+      [key: string]: unknown;
+    }>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface EventPricingResult {
+  ok: true;
+  revision: number;
+  changed: boolean;
+  [key: string]: unknown;
+}
+
+/** Seats that get the same price. */
+export interface SeatPriceSet {
+  /** Seat labels: 1 to 10,000. */
+  labels: string[];
+  /** Price in major currency units. */
+  price?: number;
+  /** One price for each ticket type id, for a category with ticket types. */
+  tiers?: Record<string, number>;
+}
+
+export interface UpdateSeatPricesParams {
+  /** Revision from the latest price read. */
+  expectedRevision: number;
+  /** Seats that get a price of their own. */
+  set?: SeatPriceSet[];
+  /** Seat labels that go back to their ticket type's price. */
+  clear?: string[];
+}
+
+export interface SeatPriceList {
+  /** Send it back as `expectedRevision`. */
+  revision: number;
+  currency: string;
+  count: number;
+  seats: Array<{
+    label: string;
+    price?: number;
+    tiers?: Record<string, number>;
+    categoryKey?: string;
+    section?: string | null;
+    row?: string;
+    seat?: string;
+    [key: string]: unknown;
+  }>;
+  [key: string]: unknown;
+}
+
+export interface SeatPricesResult {
+  ok: true;
+  changed: boolean;
+  revision: number;
+  /** How many seats have their own price now. */
+  count: number;
+  /** The seats that changed. */
+  labels: string[];
+  [key: string]: unknown;
+}
+
+/** One group discount in a replacement list. */
+export interface EventGroupDiscountInput {
+  /** Id of a discount to keep; leave it out for a new one. */
+  id?: string;
+  /** Tickets an order needs: 2 to 100. */
+  minTickets: number;
+  /** `percent` or `amount`. */
+  kind: 'percent' | 'amount';
+  /** Percent off, from 1 to 99, for a `percent` discount. */
+  percent?: number | null;
+  /** Amount off in minor currency units, for an `amount` discount. */
+  amountMinor?: number | null;
+  /** Ticket types it applies to; left out or null, all of them. */
+  ticketTypes?: Array<{ categoryKey: string; tierId?: string | null }> | null;
+  /** Start in epoch milliseconds. */
+  startsAt?: number | null;
+  /** End in epoch milliseconds. */
+  endsAt?: number | null;
+}
+
+export interface EventGroupDiscountList {
+  groupDiscounts: Array<{
+    id: string;
+    minTickets: number;
+    kind: 'percent' | 'amount';
+    percent: number | null;
+    amountMinor: number | null;
+    currency: string;
+    ticketTypes: Array<{ categoryKey: string; tierId: string | null; [key: string]: unknown }> | null;
+    startsAt: number | null;
+    endsAt: number | null;
+    /** Orders it was used on, and what it took off them. */
+    orders: number;
+    givenMinor: number;
+    [key: string]: unknown;
+  }>;
+  [key: string]: unknown;
+}
+
+export interface UpdateEventGroupBookingsParams {
+  /** Whether groups can book. */
+  enabled?: boolean;
+  /** Smallest group: 2 to 100. */
+  minSeats?: number;
+  /** Largest group: 2 to 100. */
+  maxSeats?: number;
+  /** Percent to pay when booking, 1 to 99, or null when a group pays for every seat at once. */
+  firstPaymentPercent?: number | null;
+  /** How many days before the event the last day to pay is: 1 to 365. */
+  payByDays?: number;
+  /** Most seats all groups together keep unpaid: 0 to 5,000. */
+  maxUnpaidSeats?: number;
+}
+
+export interface EventGroupBookings {
+  enabled: boolean;
+  minSeats: number;
+  maxSeats: number;
+  firstPaymentPercent: number | null;
+  payByDays: number;
+  maxUnpaidSeats: number;
+  /** The last day to pay as the event's date stands now, in epoch milliseconds. */
+  payBy: number | null;
+  /** Groups booked so far, and their seats. */
+  groups: number;
+  places: number;
+  editable: boolean;
+  /** Why the event cannot take groups. */
+  reason: string | null;
+  [key: string]: unknown;
+}
+
+export interface EventGroup {
+  id: string;
+  name: string;
+  leader: { name: string | null; email: string; [key: string]: unknown };
+  places: number;
+  paid: number;
+  unpaid: number;
+  sections: string[];
+  currency: string;
+  stillToPayMinor: number;
+  payBy: number | null;
+  createdAt: number;
+  [key: string]: unknown;
+}
+
+export interface EventGroupList {
+  groups: EventGroup[];
+  totals: {
+    groups: number;
+    paidInFull: number;
+    places: number;
+    paid: number;
+    unpaid: number;
+    stillToPay: Array<{ currency: string; minor: number }>;
+    nextPayBy: number | null;
+    unpaidLimit: number | null;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface EventCheckInListOptions {
+  /** The `nextCursor` of the page before. */
+  cursor?: string;
+  /** Page size. Defaults to 25 and is capped at 100. */
+  limit?: number;
+}
+
+export interface EventCheckInPage {
+  checkIns: Array<{
+    ticketId: string;
+    /** Present when the key may read orders. */
+    orderId?: string;
+    eventKey: string;
+    label: string;
+    checkedInAt: number;
+    [key: string]: unknown;
+  }>;
+  nextCursor: string | null;
+  [key: string]: unknown;
+}
+
 export class Events {
   #http: HttpClient;
 
@@ -332,6 +577,31 @@ export class Events {
 
   archive(eventKey: string): Promise<ArchiveEventResult> {
     return this.#http.post(`/v1/events/${encodeURIComponent(eventKey)}/archive`);
+  }
+
+  /** Restore an archived event. Buyer sales stay paused until you open them again. Sent once. */
+  unarchive(eventKey: string): Promise<UnarchiveEventResult> {
+    return this.#http.post(`/v1/events/${encodeURIComponent(eventKey)}/unarchive`);
+  }
+
+  /** End an event: no more sales anywhere, the box office included. Sent once. */
+  end(eventKey: string): Promise<SalesAliasResult> {
+    return this.#http.post(`/v1/events/${encodeURIComponent(eventKey)}/end`);
+  }
+
+  /**
+   * Copy an event and its settings, and optionally its blocked seats and channels. Retried safely
+   * with one Idempotency-Key.
+   */
+  copy(
+    eventKey: string,
+    params: CopyEventParams = {},
+    options: { idempotencyKey?: string } = {},
+  ): Promise<EventEnvelope> {
+    return this.#http.postWithHeaderReplay(`/v1/events/${encodeURIComponent(eventKey)}/duplicate`, {
+      body: Object.keys(params).length ? params : undefined,
+      idempotencyKey: options.idempotencyKey,
+    });
   }
 
   /** List releases with current quota consumption. */
@@ -486,5 +756,85 @@ export class Events {
     return this.#http.delete(
       `/v1/events/${encodeURIComponent(eventKey)}/discount-codes/${encodeURIComponent(codeId)}`,
     );
+  }
+
+  /** Read the event's ticket-type prices and their revision. */
+  retrieveEventPricing(eventKey: string): Promise<EventPricing> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/pricing`);
+  }
+
+  /**
+   * Replace the event's ticket-type prices. Send every category once. The expected revision stops
+   * two writers overwriting each other. Sent once.
+   */
+  updateEventPricing(eventKey: string, params: UpdateEventPricingParams): Promise<EventPricingResult> {
+    return this.#http.put(`/v1/events/${encodeURIComponent(eventKey)}/pricing`, { body: params });
+  }
+
+  /** List the seats that have their own price. */
+  listSeatPrices(eventKey: string): Promise<SeatPriceList> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/seat-prices`);
+  }
+
+  /**
+   * Set or clear the price of single seats. Send only the seats that change. Clears apply before
+   * sets. Sent once.
+   */
+  updateSeatPrices(eventKey: string, params: UpdateSeatPricesParams): Promise<SeatPricesResult> {
+    return this.#http.patch(`/v1/events/${encodeURIComponent(eventKey)}/seat-prices`, { body: params });
+  }
+
+  /** Clear every seat's own price. Sent once. */
+  deleteSeatPrices(eventKey: string, params: { expectedRevision: number }): Promise<SeatPricesResult> {
+    return this.#http.delete(`/v1/events/${encodeURIComponent(eventKey)}/seat-prices`, { body: params });
+  }
+
+  /** List the event's group discounts. */
+  listEventGroupDiscounts(eventKey: string): Promise<EventGroupDiscountList> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/group-discounts`);
+  }
+
+  /**
+   * Replace the event's group discounts. A discount left out is gone; orders that used it stay as
+   * they are. Sent once.
+   */
+  replaceEventGroupDiscounts(
+    eventKey: string,
+    params: { groupDiscounts: EventGroupDiscountInput[] },
+  ): Promise<EventGroupDiscountList> {
+    return this.#http.put(`/v1/events/${encodeURIComponent(eventKey)}/group-discounts`, { body: params });
+  }
+
+  /** Read the event's group booking settings. */
+  retrieveEventGroupBookings(eventKey: string): Promise<EventGroupBookings> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/group-bookings`);
+  }
+
+  /** Change the event's group booking settings. A setting left out stays as it is. Sent once. */
+  updateEventGroupBookings(
+    eventKey: string,
+    params: UpdateEventGroupBookingsParams,
+  ): Promise<EventGroupBookings> {
+    return this.#http.put(`/v1/events/${encodeURIComponent(eventKey)}/group-bookings`, { body: params });
+  }
+
+  /** List the event's groups with what is paid and still to pay. */
+  listEventGroups(eventKey: string): Promise<EventGroupList> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/group-bookings/groups`);
+  }
+
+  /** Email a group's leader a new link and end the old one. Sent once. */
+  sendGroupLeaderLink(
+    eventKey: string,
+    groupId: string,
+  ): Promise<{ sentTo: string; [key: string]: unknown }> {
+    return this.#http.post(
+      `/v1/events/${encodeURIComponent(eventKey)}/group-bookings/groups/${encodeURIComponent(groupId)}/new-link`,
+    );
+  }
+
+  /** List the tickets let in at the door, newest first. */
+  listEventCheckIns(eventKey: string, options: EventCheckInListOptions = {}): Promise<EventCheckInPage> {
+    return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/check-ins`, { query: { ...options } });
   }
 }
