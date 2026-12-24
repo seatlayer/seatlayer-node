@@ -12,6 +12,14 @@ export interface PerformanceGroup {
   workspaceId: string;
   mode: KeyMode;
   environment: string | null;
+  /** `flexible_dates` lets a buyer choose some of the dates; `fixed` sells the whole run. */
+  inclusionMode: 'fixed' | 'flexible_dates';
+  /** The same seat on every date, or a seat for each. */
+  selectionMode: 'same_seat' | 'per_performance';
+  audience: 'private' | 'unlisted' | 'public';
+  salesState: 'closed' | 'open' | 'paused';
+  /** Who takes the money: SeatLayer checkout or your own. Null until you choose. */
+  checkoutMode: 'seatlayer' | 'integrator' | null;
   chartId: string;
   sourceChartKey: string;
   inventoryModelVersion: number;

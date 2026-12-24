@@ -67,11 +67,23 @@ export interface Season {
   singleTickets: boolean;
   /** With `singleTickets` on and the season on sale: the dates whose own sales are not open. */
   singleTicketsNotOpen?: Array<{ eventKey: string; name: string; salesState: string; [key: string]: unknown }>;
+  /** Season only: the upcoming dates still selling their own single tickets. */
+  singleTicketsStillSelling?: Array<{ eventKey: string; name: string; salesState: string; [key: string]: unknown }>;
+  /** When single tickets turn on by themselves, in epoch milliseconds. */
+  singleTicketsAt?: number | null;
+  /** The last checkout test, which `createSeasonCheckoutTest` runs. */
+  checkoutTest?: { lastPassedAt: number | null; lastStatus: 'passed' | 'failed' | null };
   /**
    * How the season's seats are decided: `block` once season seats are turned on for it
    * (`inventoryMode: "block"` on create or update) or it sells from its block, else `per_hold`.
    */
   inventoryMode: SeasonInventoryMode;
+}
+
+/** A season in `listSeasons`: the number of its packages, without the packages. */
+export interface SeasonListItem extends Season {
+  planCount: number;
+  publishedPlanCount: number;
 }
 
 export interface SeasonDetail extends Season {
@@ -129,6 +141,8 @@ export interface SeasonCompatibilityIssue {
 export interface SeasonValidation {
   valid: boolean;
   mode: 'live' | 'test';
+  /** The workspace the dates were checked in. */
+  workspaceId: string;
   eventKeys: string[];
   occurrenceCount: number;
   sourcePerformanceGroups: SeasonSourcePerformanceGroup[];
@@ -195,6 +209,7 @@ export interface SeasonBuyerAccessSession {
   sessionId: string; allowedOrigin: string; mode: 'live' | 'test'; environment: string | null;
   expiresAt: number; includePublic: boolean; maxQuantity: number | null; buyerRef: string | null;
   planActivationId: string; state: 'active' | 'revoked'; createdAt: number; revokedAt: number | null;
+  purpose: 'sale' | 'rehearsal';
 }
 
 export interface SeasonBuyerAccessReveal extends SeasonBuyerAccessSession {
@@ -371,6 +386,12 @@ export interface SeasonBuyerRehearsalResult {
   rehearsal: {
     ready: true; holdOperationId: string; bookActionId: string; cancelActionId: string;
     subscriptionId: string; occurrenceIds: string[]; payloadSha256: string[]; verifiedAt: number;
+    planActivationIds: string[];
+    /** The hold, booking, cancel and webhook that prove each package. */
+    activationEvidence: Array<{
+      planActivationId: string; holdOperationId: string; bookActionId: string;
+      cancelActionId: string; subscriptionId: string; occurrenceIds: string[]; payloadSha256: string[];
+    }>;
   };
 }
 
@@ -425,6 +446,17 @@ export interface SeasonAmendment {
   createdAt: number;
 }
 
+/** Whether a change's customers were, or are being, emailed. The first accepted request decides. */
+export interface SeasonCustomersNotified {
+  customersNotified?: boolean;
+}
+
+export interface SeasonAmendmentResult extends SeasonCustomersNotified {
+  amendment: SeasonAmendment;
+  /** Only when a `cancel` asked for a refund. Follow it with `retrieveSeasonBulkJob`. */
+  refundJob?: SeasonRefundJobSummary;
+}
+
 export interface SeasonReport {
   seasonKey: string; generatedAt: number;
   authorities: { live: 'season_do'; catalogue: 'd1' };
@@ -436,12 +468,18 @@ export interface SeasonReport {
     undelivered: number; delivered: number;
     deliveryDefinition: 'at_least_one_receiver_2xx';
     attempts: number; successfulAttempts: number; failedAttempts: number;
+    /** Of `undelivered`: refused or not answered, and the retries are spent. */
+    failed?: number;
+    /** Of `undelivered`: never sent, because no endpoint takes that event. */
+    noReceiver?: number;
+    /** Of `undelivered`: never sent, though an endpoint takes it now. Resend it. */
+    notDelivered?: number;
     lastEventName: string | null;
   };
 }
 
 export interface SeasonOperationSummary {
-  operationId: string; kind: string; state: string; holdId: string;
+  operationId: string; seasonId?: string; kind: string; state: string; holdId: string;
   bookingRef: string | null; allocations: Array<{ eventId: string; state: string }>;
 }
 
@@ -519,7 +557,7 @@ export interface SeasonPerformanceList {
   [key: string]: unknown;
 }
 
-export interface SeasonPerformanceCreateResult extends SeasonPerformanceList {
+export interface SeasonPerformanceCreateResult extends SeasonPerformanceList, SeasonCustomersNotified {
   created: Array<{ eventKey: string; name: string; startsAt: number; [key: string]: unknown }>;
 }
 
@@ -785,6 +823,8 @@ export interface SeasonRenewalOfferJob {
   job: SeasonBulkJob;
   /** The batch the job is making offers for. Read them with `listSeasonRenewalOffers` once it completes. */
   batchId: string;
+  /** Holders still waiting under a package that is no longer published. No batch offers to them. */
+  unbatchedHolders?: number;
 }
 
 /** One page of a renewal offer list. Pass `cursor` from the previous page's `nextCursor`. */
@@ -847,7 +887,7 @@ export interface SeasonStoppedOrder {
   [key: string]: unknown;
 }
 
-export interface SeasonPlanPerformanceAttachResult extends SeasonPerformanceList {
+export interface SeasonPlanPerformanceAttachResult extends SeasonPerformanceList, SeasonCustomersNotified {
   extended: number;
   conflicts: Array<{
     label: string; bookingRef: string; holderRef?: string;
@@ -860,7 +900,7 @@ export interface SeasonPlanPerformanceAttachResult extends SeasonPerformanceList
   job: SeasonDateJob | null;
 }
 
-export interface SeasonPlanPerformanceRemoveResult extends SeasonPerformanceList {
+export interface SeasonPlanPerformanceRemoveResult extends SeasonPerformanceList, SeasonCustomersNotified {
   released: number;
   stopped: SeasonStoppedOrder[];
   stoppedTruncated?: boolean;
@@ -1099,7 +1139,7 @@ export class Seasons {
     this.#http = http;
   }
 
-  listSeasons(options: SeasonListOptions = {}): Promise<{ seasons: Season[]; nextCursor: string | null }> {
+  listSeasons(options: SeasonListOptions = {}): Promise<{ seasons: SeasonListItem[]; nextCursor: string | null }> {
     return this.#http.get('/v1/seasons', { query: {
       workspaceId: options.workspaceId,
       structureState: options.structureState,
@@ -1116,13 +1156,13 @@ export class Seasons {
   createSeason(
     params: CreateSeasonParams,
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
-  ): Promise<{ season: SeasonDetail }> {
+  ): Promise<SeasonResult> {
     return this.#http.postWithHeaderReplay('/v1/seasons', {
       body: params, idempotencyKey: options.idempotencyKey, signal: options.signal,
     });
   }
 
-  retrieveSeason(seasonKey: string): Promise<{ season: SeasonDetail }> {
+  retrieveSeason(seasonKey: string): Promise<SeasonResult> {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}`);
   }
 
@@ -1229,7 +1269,7 @@ export class Seasons {
     seasonKey: string,
     params: { eventKeys: string[]; name?: string },
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
-  ): Promise<{ season: SeasonDetail }> {
+  ): Promise<SeasonResult> {
     return this.#http.postWithHeaderReplay(`/v1/seasons/${pathPart(seasonKey)}/duplicate-to-live`, {
       body: params, idempotencyKey: options.idempotencyKey, signal: options.signal,
     });
@@ -1329,7 +1369,7 @@ export class Seasons {
     seasonKey: string,
     params: { successorPlanActivationId?: string; deadlineAt: number; contractIds?: string[] },
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
-  ): Promise<{ offers: SeasonRenewalOffer[] } | SeasonRenewalOfferJob> {
+  ): Promise<{ offers: SeasonRenewalOffer[]; unbatchedHolders?: number } | SeasonRenewalOfferJob> {
     return this.#http.postWithHeaderReplay(`/v1/seasons/${pathPart(seasonKey)}/renewal-offers`, {
       body: params, idempotencyKey: options.idempotencyKey, signal: options.signal,
     });
@@ -1389,7 +1429,7 @@ export class Seasons {
   /** List a package's dates. Name it when the Season has more than one published package. */
   listSeasonOccurrences(
     seasonKey: string, options: { planActivationId?: string } = {},
-  ): Promise<{ occurrences: SeasonOccurrence[] }> {
+  ): Promise<{ occurrences: SeasonOccurrence[]; planActivationId: string }> {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/occurrences`, {
       query: { planActivationId: options.planActivationId },
     });
@@ -1409,7 +1449,7 @@ export class Seasons {
     seasonKey: string,
     params: CreateSeasonAmendmentParams,
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
-  ): Promise<{ amendment: SeasonAmendment; refundJob?: SeasonRefundJobSummary }> {
+  ): Promise<SeasonAmendmentResult> {
     return this.#http.postWithHeaderReplay(`/v1/seasons/${pathPart(seasonKey)}/amendments`, {
       body: params, idempotencyKey: options.idempotencyKey, signal: options.signal,
     });
@@ -1419,7 +1459,7 @@ export class Seasons {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/amendments`);
   }
 
-  retrieveSeasonAmendment(seasonKey: string, amendmentId: string): Promise<{ amendment: SeasonAmendment }> {
+  retrieveSeasonAmendment(seasonKey: string, amendmentId: string): Promise<SeasonAmendmentResult> {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/amendments/${pathPart(amendmentId)}`);
   }
 

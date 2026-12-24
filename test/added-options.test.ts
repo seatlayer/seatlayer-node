@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { SeatLayer } from '../src/index.js';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import {
+  SeatLayer,
+  type ChartLinkedEvent,
+  type EventDiscountCodeBatch,
+  type EventSalesWindow,
+  type SeasonAmendmentResult,
+} from '../src/index.js';
 import { expectOperations, stubFetch } from './operations.js';
 
 describe('Options added to existing calls in 0.11.0', () => {
@@ -351,5 +357,41 @@ describe('Options added to existing calls in 0.11.0', () => {
     expect(stub.calls[1]!.init.body).toBe('{"labels":["A-1"]}');
     expect(stub.calls[2]!.init.body).toBe('{"priceOverrides":[],"expectedPricingVersion":0}');
     expect(new URL(stub.calls[3]!.url).search).toBe('');
+  });
+});
+
+describe('Answer fields the types name since 0.11.0', () => {
+  it('reads each one without a cast', () => {
+    const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stubFetch([]).fetch });
+    type Answer<T extends (...args: never[]) => Promise<unknown>> = Awaited<ReturnType<T>>;
+
+    expectTypeOf<Answer<typeof sdk.charts.publish>['linkedEvents']>()
+      .toEqualTypeOf<ChartLinkedEvent[] | undefined>();
+    expectTypeOf<Answer<typeof sdk.events.close>['sales']>()
+      .toEqualTypeOf<EventSalesWindow | undefined>();
+    expectTypeOf<EventDiscountCodeBatch['prefix']>().toEqualTypeOf<string | null>();
+    expectTypeOf<EventDiscountCodeBatch['maxUses']>().toEqualTypeOf<number | null>();
+    expectTypeOf<Answer<typeof sdk.performanceGroups.retrievePerformanceGroup>['performanceGroup']['inclusionMode']>()
+      .toEqualTypeOf<'fixed' | 'flexible_dates'>();
+    expectTypeOf<Answer<typeof sdk.seasons.listSeasons>['seasons'][number]['planCount']>()
+      .toEqualTypeOf<number>();
+    expectTypeOf<Answer<typeof sdk.seasons.listSeasonOccurrences>['planActivationId']>()
+      .toEqualTypeOf<string>();
+    expectTypeOf<Answer<typeof sdk.seasons.validateSeasonBuyerRehearsal>['rehearsal']['planActivationIds']>()
+      .toEqualTypeOf<string[]>();
+    expectTypeOf<Answer<typeof sdk.seasons.createSeasonBuyerAccessSession>['purpose']>()
+      .toEqualTypeOf<'sale' | 'rehearsal'>();
+    expectTypeOf<SeasonAmendmentResult['customersNotified']>().toEqualTypeOf<boolean | undefined>();
+  });
+
+  it('takes a webhook event name this version does not know', async () => {
+    await expectOperations([{
+      name: 'createWebhook',
+      run: (sdk) => sdk.webhooks.create({
+        url: 'https://example.com/hook', events: ['seat.booked', 'something.new'],
+      }),
+      method: 'POST', path: '/v1/webhooks',
+      body: { url: 'https://example.com/hook', events: ['seat.booked', 'something.new'] },
+    }]);
   });
 });

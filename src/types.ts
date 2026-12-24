@@ -24,6 +24,7 @@ export interface ReadinessReport {
   state: ReadinessState;
   version: string;
   checkedAt: string;
+  mainDatabase: string;
   dependencies: Array<{
     name: string;
     state: ReadinessState;
@@ -110,6 +111,11 @@ export interface EventSectionStates {
 export interface EventEnvelope {
   meta: EventMeta;
   sectionStates?: EventSectionStates;
+  /**
+   * Only on a create that sent no `timezone`: the zone it got, also in `meta.timezone`, and where
+   * that came from.
+   */
+  timezoneDefault?: { applied: string; from: 'chart' | 'workspace' | 'organization' };
 }
 
 export interface EventDetail {
@@ -120,6 +126,8 @@ export interface EventDetail {
   chartUpdate?: {
     behind: boolean;
     canAutoUpdate: boolean;
+    /** When the chart's newest version was published. */
+    chartVersionAt?: string | null;
   };
 }
 
@@ -154,15 +162,32 @@ export interface EventConfigurationBindingUpdateParams {
   configuration: EventConfigurationRef | null;
 }
 
+/** Whether buyers can book now, and the times that open and close the sale. Epoch milliseconds. */
+export interface EventSalesWindow {
+  online: 'open' | 'closed' | 'not_open' | 'ended';
+  openAt?: number | null;
+  closeAt: number | null;
+  autoEndAt: number | null;
+  /** When online sales closed or the event ended. */
+  closedAt: number | null;
+  closedBy: 'schedule' | 'api' | 'member' | null;
+  /** The box office and the door go on selling until the event ends. */
+  venueSelling: boolean;
+  ended: boolean;
+}
+
 export interface SalesAliasResult {
   status: string;
   state: string;
   revision: number;
   changed: boolean;
+  sales?: EventSalesWindow;
 }
 
 export interface ArchiveEventResult {
   status: 'archived';
+  /** False when the event was archived already. */
+  changed: boolean;
 }
 
 /** A live ticket release, including server-computed quota consumption. */
@@ -463,6 +488,10 @@ export interface EventReportEnvelope {
   report: EventReport;
   event: EventMeta;
   categories: Array<{ key: string; label: string; color: string; price: number }>;
+  /** When these figures were read, in epoch milliseconds. A stored report can be 30 seconds behind. */
+  asOf?: number;
+  /** `snapshot` is the stored report; `object` was read from the event just now. */
+  source?: 'snapshot' | 'object';
 }
 
 /** Compatibility names retained from 0.2.0. */
@@ -531,6 +560,8 @@ export interface Workspace {
   isDefault: boolean;
   externalRef?: string | null;
   defaultRegion: EventHostingRegion;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export type EventHostingRegion =

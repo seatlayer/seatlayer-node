@@ -32,14 +32,18 @@ export class Webhooks {
     return this.#http.get('/v1/webhooks');
   }
 
-  create(params: { url: string; events: WebhookEventName[] }): Promise<{ sub: Webhook; secret: string }> {
+  create(
+    params: { url: string; events: Array<WebhookEventName | (string & {})> },
+  ): Promise<{ sub: Webhook; secret: string; test?: WebhookTestResult }> {
     return this.#http.post('/v1/webhooks', { body: params });
   }
 
   update(
     webhookId: string,
-    params: Partial<{ url: string; events: WebhookEventName[]; disabled: boolean }>,
-  ): Promise<{ sub: Webhook }> {
+    params: Partial<{
+      url: string; events: Array<WebhookEventName | (string & {})>; disabled: boolean;
+    }>,
+  ): Promise<{ sub: Webhook; test?: WebhookTestResult }> {
     return this.#http.patch(`/v1/webhooks/${encodeURIComponent(webhookId)}`, { body: params });
   }
 

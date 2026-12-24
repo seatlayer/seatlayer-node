@@ -229,9 +229,9 @@ export interface EventDiscountCodeTicketType {
   tierId?: string | null;
 }
 
-export interface EventDiscountCode {
+/** What a code and a batch of codes have in common. */
+export interface EventDiscountTerms {
   id: string;
-  code: string;
   kind: 'percent' | 'amount';
   percent: number | null;
   amountMinor: number | null;
@@ -251,6 +251,24 @@ export interface EventDiscountCode {
   createdAt: number;
   updatedAt: number;
   [key: string]: unknown;
+}
+
+export interface EventDiscountCode extends EventDiscountTerms {
+  code: string;
+}
+
+/** Codes made together from one prefix, with the settings they share. */
+export interface EventDiscountCodeBatch extends EventDiscountTerms {
+  prefix: string | null;
+  /** How many codes the batch has. */
+  codes: number;
+}
+
+export interface EventDiscountCodeList {
+  codes: EventDiscountCode[];
+  batches?: EventDiscountCodeBatch[];
+  /** True when the key lacks `event:pricing`: each `code` is hidden then. */
+  textsHidden?: true;
 }
 
 export interface CreateEventDiscountCodeParams {
@@ -830,7 +848,7 @@ export class Events {
   }
 
   /** List an event's discount codes. */
-  listEventDiscountCodes(eventKey: string): Promise<{ codes: EventDiscountCode[] }> {
+  listEventDiscountCodes(eventKey: string): Promise<EventDiscountCodeList> {
     return this.#http.get(`/v1/events/${encodeURIComponent(eventKey)}/discount-codes`);
   }
 

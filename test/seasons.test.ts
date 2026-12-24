@@ -902,8 +902,9 @@ describe('Season organizer resource', () => {
   it('types both answers of the renewal run and the bring-across, and the paged lists', () => {
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stubFetch([]).fetch });
     expectTypeOf(sdk.seasons.createSeasonRenewalOffers).returns.resolves
-      .toEqualTypeOf<{ offers: SeasonRenewalOffer[] } | SeasonRenewalOfferJob>();
-    expectTypeOf<SeasonRenewalOfferJob>().toEqualTypeOf<{ job: SeasonBulkJob; batchId: string }>();
+      .toEqualTypeOf<{ offers: SeasonRenewalOffer[]; unbatchedHolders?: number } | SeasonRenewalOfferJob>();
+    expectTypeOf<SeasonRenewalOfferJob>()
+      .toEqualTypeOf<{ job: SeasonBulkJob; batchId: string; unbatchedHolders?: number }>();
     expectTypeOf(sdk.seasons.createSeasonHolderImportFromSeason).returns.resolves
       .extract<{ job: SeasonBulkJob }>().toEqualTypeOf<{ job: SeasonBulkJob }>();
     expectTypeOf(sdk.seasons.releaseSeasonLapsedOffers).returns.resolves.toEqualTypeOf<{ job: SeasonBulkJob }>();

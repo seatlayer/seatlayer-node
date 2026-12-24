@@ -20,7 +20,12 @@
 - New: `webhooks.sendTest`, `webhooks.rotateSecret` and `webhooks.replayDelivery`.
 - New: `verifyTimedWebhook` checks the `X-SeatLayer-Timed-Signature` header and refuses a delivery
   sent more than five minutes ago. `verifyWebhook` works as before.
-- The types list all 65 webhook events and all 14 manage permissions.
+- The types list all 65 webhook events and all 14 manage permissions, and `webhooks.create` and
+  `webhooks.update` take an event name that is newer than this version.
+- The types name more of what the API answers: for example `linkedEvents` on
+  `charts.publish`, `sales` on `events.close`, `batches` on `events.listEventDiscountCodes`,
+  `inclusionMode` and `salesState` on a performance group, `planCount` on `seasons.listSeasons`, and
+  `customersNotified` on a season's date changes.
 - New options: `events.create` takes `salesCloseAt`, `autoEndAt`, `whoCanBook`, `bookingMode` and
   `buyerCheckout`; best available takes `nearLabels` and `preferAisle`; `inventory.book` takes
   `blockRef`; `inventory.block` takes `reason`; `inventory.listBookings` takes `channel`, `from` and

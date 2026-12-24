@@ -16,6 +16,39 @@ export interface ChartPage {
   nextCursor?: string;
 }
 
+export interface ChartUpdateResult {
+  meta: ChartMeta;
+  /** What stops the draft from being published, as codes. */
+  publishBlockers?: { count: number; codes: string[] };
+}
+
+/** An event that is still on an older version of a published chart. */
+export interface ChartLinkedEvent {
+  key: string;
+  name: string;
+  startsAt: number | null;
+  booked: number;
+  held: number;
+  blocked: number;
+  /** `reviewed`: the event has bookings, holds or blocks that `events.updateChart` keeps. */
+  updatePath: 'safe' | 'reviewed';
+  /** Why the event cannot take the new version. */
+  reason?: 'configuration_bound' | 'group_locked' | 'season_locked';
+  season?: { key: string; name: string };
+}
+
+export interface ChartPublishResult {
+  meta: ChartMeta;
+  refreshedEvents: number;
+  eventsNeedingManualUpdate: number;
+  manualUpdates: Array<{ key: string; name: string }>;
+  pricingReviews: Array<{
+    key: string; name: string; held: number; booked: number; revision: number; chartPriceSha: string;
+  }>;
+  /** Every event still on an older version. Move one with `events.updateChart`. */
+  linkedEvents?: ChartLinkedEvent[];
+}
+
 export interface CopyChartParams {
   name?: string;
   /** `null` explicitly clears the source chart's external reference. */
@@ -163,7 +196,7 @@ export class Charts {
    * The Designer is the authoring surface. Reach for this for bulk programmatic
    * edits and migrations, not for drawing.
    */
-  update(chartId: string, params: UpdateChartParams): Promise<{ meta: ChartMeta }> {
+  update(chartId: string, params: UpdateChartParams): Promise<ChartUpdateResult> {
     return this.#http.put(`/v1/charts/${encodeURIComponent(chartId)}`, { body: params });
   }
 
@@ -197,7 +230,7 @@ export class Charts {
   }
 
   /** Publish the draft. An event can only be created from a published chart. */
-  publish(chartId: string): Promise<{ meta: ChartMeta }> {
+  publish(chartId: string): Promise<ChartPublishResult> {
     return this.#http.post(`/v1/charts/${encodeURIComponent(chartId)}/publish`);
   }
 
