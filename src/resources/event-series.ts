@@ -134,6 +134,13 @@ export interface UpdateEventSeriesParams {
    * dates that could not be made. The run's other dates open.
    */
   sales?: 'on' | 'off';
+  /**
+   * Opens sales on every upcoming date at this time: epoch milliseconds, or ISO 8601 with an
+   * offset. `null` removes it. Not together with `sales`.
+   */
+  salesOpenAt?: number | string | null;
+  /** Shows the series on your SeatLayer website, or keeps it off. */
+  website?: 'on' | 'off';
 }
 
 export interface EventSeriesUpdated {

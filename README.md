@@ -380,6 +380,46 @@ await seatlayer.seasons.releaseSeasonBlock(seasonKey, {
 
 The [Season seats docs](https://docs.seatlayer.io/server-api/seasons/#season-seats) list every refusal.
 
+## Guest lists and prices
+
+Put named guests on an event and give each one a personal link to choose their seats.
+`seatlayer.guests` adds them one by one, from a file or from a tool that sends you rows, gives them
+seats, and tells you what changed. The event says who may book: `guests` (only the people on its
+list) or `both` (guests choose first, then everyone), with SeatLayer checkout or free bookings.
+
+```ts
+const { meta: event } = await seatlayer.events.create({
+  chartId,
+  name: 'Members evening',
+  bookingMode: 'free',
+  whoCanBook: 'guests',
+});
+
+await seatlayer.guests.addEventGuests(event.key, {
+  guests: [{ name: 'Sarah', email: 'sarah@example.com', seatsAllowed: 2 }],
+  send: 'email',   // SeatLayer emails each new guest their link
+});
+
+const { guests } = await seatlayer.guests.listEventGuests(event.key, { status: 'chosen' });
+```
+
+Change what an event's tickets cost, or give single seats their own price. The revision you last
+read stops two writers overwriting each other.
+
+```ts
+const { revision } = await seatlayer.events.retrieveEventPricing(eventKey);
+await seatlayer.events.updateEventPricing(eventKey, {
+  expectedRevision: revision,
+  categories: [{ key: 'stalls', price: 45 }, { key: 'balcony', price: 30 }],   // every category, once
+});
+```
+
+`seatlayer.events` also has group discounts (`replaceEventGroupDiscounts`), group bookings
+(`updateEventGroupBookings`), and the tickets scanned at the door (`listEventCheckIns`).
+`inventory.listBookingChanges` lists each new booking and cancellation once, and
+`inventory.putUpForResale` puts a booked seat back on the market. `customers.createCustomerHandoff`
+signs your own members in to their SeatLayer pages.
+
 ## Private allocations
 
 `seatlayer.channels` manages event allocations and mints short-lived buyer access for a browser.
@@ -484,19 +524,18 @@ changes the bytes and verification will fail.
 
 ```ts
 import express from 'express';
-import { verifyWebhook, WebhookVerificationError } from '@seatlayer/server';
+import { verifyTimedWebhook, WebhookVerificationError } from '@seatlayer/server';
 
 app.post('/webhooks/seatlayer', express.raw({ type: 'application/json' }), async (req, res) => {
   try {
-    const event = verifyWebhook({
+    const event = verifyTimedWebhook({
       payload: req.body,                                   // Buffer, not parsed JSON
-      signature: req.header('X-SeatLayer-Signature'),
+      timedSignature: req.header('X-SeatLayer-Timed-Signature'),
       secret: process.env.SEATLAYER_WEBHOOK_SECRET!,
     });
 
-    // The signed body carries `at`, but nothing enforces a freshness window,
-    // so a captured delivery stays valid indefinitely. Deduplicate on
-    // occurrenceId: this is your replay protection, not an optimisation.
+    // SeatLayer sends an event again when your endpoint did not answer, so
+    // ignore an occurrenceId you have already handled.
     if (await alreadyProcessed(event.occurrenceId)) return res.sendStatus(200);
 
     await handle(event);
@@ -509,6 +548,11 @@ app.post('/webhooks/seatlayer', express.raw({ type: 'application/json' }), async
 ```
 
 In a Next.js route handler, pass `await request.text()` as `payload`.
+
+`verifyTimedWebhook` refuses a delivery signed more than five minutes ago, so a captured one cannot
+be sent to you again later. Set another limit with `toleranceSeconds`. `verifyWebhook` still checks
+the older `X-SeatLayer-Signature` header, which has no time in it. `webhooks.sendTest(webhookId)`
+sends a test delivery to your address and returns what it answered.
 
 ## Errors
 
@@ -540,7 +584,7 @@ requests.
 
 ## Reliability
 
-**Retries and idempotency.** Reads retry 408, 429 and 5xx responses with backoff. Forty-three
+**Retries and idempotency.** Reads retry 408, 429 and 5xx responses with backoff. Forty-nine
 mutations use exact header replay: `charts.create`, `charts.copy`, `templates.instantiateTemplate`,
 `events.create`, `workspaces.create`, `performanceGroups.createPerformanceGroup`; 28 Season
 operations (`createSeason`, `updateSeason`, `deleteSeason`, `publishSeason`, `createSeasonPlan`,
@@ -552,9 +596,11 @@ operations (`createSeason`, `updateSeason`, `deleteSeason`, `publishSeason`, `cr
 `cancelSeasonOrderDate`, `refundSeasonPerformance`, `releaseSeasonLapsedOffers`, `createSeasonRenewalCheckout`, `setAsideSeasonBlock`,
 and `releaseSeasonBlock`);
 `holders.updateHolder`, `holders.createHolderTransfer`, `holders.createHolderReturn`, and
-`holders.createHolderRenewalCheckout`; `orders.refundEventOrder` and `orders.cancelEventOrder`; and
+`holders.createHolderRenewalCheckout`; `orders.refundEventOrder` and `orders.cancelEventOrder`;
 `eventSeries.createEventSeries`, `eventSeries.addEventSeriesDates`, and
-`eventSeries.updateEventSeries`. The SDK generates one
+`eventSeries.updateEventSeries`; `events.copy`; and `guests.addEventGuests`,
+`guests.importEventGuests`, `guests.sendEventGuestLinks`, `guests.remindEventGuests`, and
+`guests.giveEventGuestsToPartner`. The SDK generates one
 `Idempotency-Key` and reuses it for every attempt. All remaining SDK mutations are sent once; some
 have a server-side domain idempotency contract, but the SDK does not retry them automatically.
 
@@ -566,7 +612,7 @@ unknown outcome before trying again.
 ```ts
 new SeatLayer({
   secretKey: process.env.SEATLAYER_SECRET_KEY!,
-  maxRetries: 3,      // retries for reads and the 43 exact-header-replay mutations
+  maxRetries: 3,      // retries for reads and the 49 exact-header-replay mutations
   timeoutMs: 30_000,  // per attempt
 });
 ```
@@ -591,19 +637,24 @@ string.
 
 | Resource | Methods |
 | --- | --- |
-| `charts` | `list` `listAll` `create` `retrieve` `update` `delete` `copy` `archive` `unarchive` `publish` |
+| `charts` | `list` `listAll` `create` `retrieve` `update` `delete` `copy` `archive` `unarchive` `publish` `createPanoramaManifestJob` `retrievePanoramaManifestJob` |
 | `templates` | `instantiateTemplate` |
-| `events` | `list` `listAll` `create` `retrieve` `retrieveConfigurationBinding` `updateConfigurationBinding` `update` `delete` `updatePoster` `deletePoster` `updateChart` `close` `reopen` `archive` `retrieveHoldTtl` `updateHoldTtl` `listTicketReleases` `updateTicketReleases` `closeTicketRelease` `retrieveReport` `retrieveLog` `retrieveEventBuyerCheckout` `replaceEventBuyerCheckout` `retrieveEventPaymentGateway` `replaceEventPaymentGateway` `retrieveEventSalesReadiness` `preflightEventSales` `transitionEventSales` `retrieveEventBookingFee` `replaceEventBookingFee` `listEventDiscountCodes` `createEventDiscountCode` `updateEventDiscountCode` `endEventDiscountCode` `deleteEventDiscountCode` |
+| `events` | `list` `listAll` `create` `retrieve` `retrieveConfigurationBinding` `updateConfigurationBinding` `update` `delete` `updatePoster` `deletePoster` `updateChart` `close` `reopen` `archive` `retrieveHoldTtl` `updateHoldTtl` `listTicketReleases` `updateTicketReleases` `closeTicketRelease` `retrieveReport` `retrieveLog` `retrieveEventBuyerCheckout` `replaceEventBuyerCheckout` `retrieveEventPaymentGateway` `replaceEventPaymentGateway` `retrieveEventSalesReadiness` `preflightEventSales` `transitionEventSales` `retrieveEventBookingFee` `replaceEventBookingFee` `listEventDiscountCodes` `createEventDiscountCode` `updateEventDiscountCode` `endEventDiscountCode` `deleteEventDiscountCode` `unarchive` `end` `copy` `retrieveEventPricing` `updateEventPricing` `listSeatPrices` `updateSeatPrices` `deleteSeatPrices` `listEventGroupDiscounts` `replaceEventGroupDiscounts` `retrieveEventGroupBookings` `updateEventGroupBookings` `listEventGroups` `sendGroupLeaderLink` `listEventCheckIns` |
+| `guests` | `addEventGuests` `listEventGuests` `retrieveEventGuest` `updateEventGuest` `deleteEventGuest` `rotateEventGuestLink` `importEventGuests` `retrieveEventGuestSummary` `exportEventGuestsCsv` `retrieveEventGuestGroups` `replaceEventGuestGroups` `createEventGuestParty` `updateEventGuestParty` `deleteEventGuestParty` `deleteEventGuestPartyMember` `sendEventGuestLinks` `remindEventGuests` `releaseEventGuestSeats` `replaceEventGuestSeats` `giveEventGuestSeats` `giveEventGuestsBestSeats` `giveEventGuestsToPartner` `listEventGuestHistory` `listEventGuestSources` `createEventGuestSource` `updateEventGuestSource` `deleteEventGuestSource` `retrieveEventGuestSourceSample` `rotateEventGuestSourceHook` `listGuestEvents` |
 | `eventSeries` | `createEventSeries` `listEventSeries` `retrieveEventSeries` `addEventSeriesDates` `updateEventSeries` |
 | `orders` | `listOrders` `retrieveOrder` `listOrderTickets` `listEventOrders` `retrieveEventOrder` `exportEventOrdersCsv` `refundEventOrder` `cancelEventOrder` `resendEventOrderTickets` |
 | `holders` | `listCustomers` `retrieveHolder` `updateHolder` `revokeHolderSessions` `listHolderSeasons` `listHolderTickets` `retrieveHolderTicket` `createHolderTransfer` `listHolderTransfers` `cancelHolderTransfer` `acceptHolderTransfer` `createHolderReturn` `createHolderRenewalCheckout` `declineHolderRenewalOffer` |
-| `inventory` | `hold` `holdBestAvailable` `bookBestAvailable` `extendHold` `retrieveHold` `release` `book` `boxOfficeBook` `unbook` `block` `unblock` `unblockAll` `retrieveAvailability` `updateAvailability` `listBookings` `retrieveBooking` `listInventoryBookings` `retrieveInventoryBooking` |
+| `customers` | `createCustomerHandoff` `revokeCustomerHandoffs` |
+| `inventory` | `hold` `holdBestAvailable` `bookBestAvailable` `extendHold` `retrieveHold` `release` `book` `boxOfficeBook` `unbook` `block` `unblock` `unblockAll` `retrieveAvailability` `updateAvailability` `listBookings` `retrieveBooking` `listInventoryBookings` `retrieveInventoryBooking` `blockBestAvailable` `putUpForResale` `removeFromResale` `listResaleListings` `retrieveResaleSummary` `listBookingChanges` `listInventoryBookingChanges` |
 | `channels` | `listChannels` `createChannel` `updateChannel` `updateChannelAssignments` `listChannelAllocation` `retrieveChannelAccessPreview` `pauseChannel` `unpauseChannel` `archiveChannel` `retrieveChannelReport` `createBuyerAccessSession` `listBuyerAccessSessions` `revokeBuyerAccessSession` `createAccessLink` `listAccessLinks` `rotateAccessLink` `revokeAccessLink` |
 | `sessions` | `createManageSession` `revokeManageSession` `createDesignerSession` `revokeDesignerSession` |
-| `webhooks` | `list` `create` `update` `delete` `listDeliveries` |
+| `webhooks` | `list` `create` `update` `delete` `listDeliveries` `sendTest` `rotateSecret` `replayDelivery` |
 | `workspaces` | `list` `create` `retrieve` `update` |
-| `performanceGroups` | `listPerformanceGroups` `createPerformanceGroup` `retrievePerformanceGroup` `deletePerformanceGroup` `activatePerformanceGroup` `closePerformanceGroup` `retrievePerformanceGroupLifecycle` `createPerformanceGroupBuyerAccessSession` `listPerformanceGroupBuyerAccessSessions` `revokePerformanceGroupBuyerAccessSession` `retrievePerformanceGroupHold` `bookPerformanceGroupHold` `retrievePerformanceGroupBooking` |
+| `performanceGroups` | `listPerformanceGroups` `createPerformanceGroup` `retrievePerformanceGroup` `deletePerformanceGroup` `activatePerformanceGroup` `closePerformanceGroup` `retrievePerformanceGroupLifecycle` `createPerformanceGroupBuyerAccessSession` `listPerformanceGroupBuyerAccessSessions` `revokePerformanceGroupBuyerAccessSession` `retrievePerformanceGroupHold` `bookPerformanceGroupHold` `retrievePerformanceGroupBooking` `updatePerformanceGroup` |
 | `seasons` | 90 organizer operations for catalogue and Plan lifecycle, performances and package prices (with price types), sales windows, buyer access and booking, checkout tests, holder imports and the holder list, season orders, renewals and hosted renewal links, renewal quotes and checkouts, occurrence amendments (postpone, cancel) and inventory returns, bulk refunds of a cancelled date and the release of lapsed renewal offers with the jobs that run them, sales and seat reports, CSV exports, audit, outbox, and support export, plus polling helpers |
+
+The client itself has `retrieveMe()`, which checks the key and reads what it belongs to, and
+`ready()`.
 
 Full reference: [SeatLayer Server API](https://docs.seatlayer.io/server-api/events/)
 

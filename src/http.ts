@@ -11,6 +11,7 @@ import {
   SeatLayerRateLimitError,
   type ApiErrorBody,
 } from './errors.js';
+import { VERSION } from './version.js';
 
 export interface ClientOptions {
   /** `sk_live_…` or `sk_test_…`. Never expose this to a browser. */
@@ -47,6 +48,15 @@ const DEFAULT_BASE_URL = 'https://api.seatlayer.io';
 const DEFAULT_MAX_RETRIES = 3;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+/**
+ * The longest `Retry-After` the client sleeps through on its own, in seconds.
+ * A rate-limit window rolls over within a minute. A longer wait goes back to
+ * the caller as the error, which carries the number, instead of blocking a
+ * request handler for it.
+ */
+const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
+const MAX_UNAVAILABLE_WAIT_SECONDS = 10;
+
 /** The API's own charset for Idempotency-Key: ^[A-Za-z0-9._:-]{1,128}$ */
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -69,16 +79,23 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 408 || (status >= 500 && status < 600);
 }
 
-function backoffMs(attempt: number, retryAfterSeconds: number | null): number {
-  // Server's instruction wins — it knows when the window actually rolls over.
-  if (retryAfterSeconds !== null) return retryAfterSeconds * 1000;
-  // Otherwise exponential with full jitter, so a fleet of workers that all got
-  // limited at once does not retry in lockstep and re-limit itself.
-  const ceiling = Math.min(8_000, 250 * 2 ** attempt);
-  return Math.random() * ceiling;
+/** Exponential with full jitter, so a fleet that failed at once does not retry in lockstep. */
+function jitterMs(attempt: number): number {
+  return Math.random() * Math.min(8_000, 250 * 2 ** attempt);
 }
 
-function parseRetryAfter(response: Response, body: ApiErrorBody): number {
+/**
+ * How long to wait before the next attempt, or `null` when the server asked for
+ * more than the client waits: an earlier attempt could not succeed.
+ */
+function retryDelayMs(status: number, attempt: number, retryAfterSeconds: number | null): number | null {
+  if (retryAfterSeconds === null) return status === 429 ? 1_000 : jitterMs(attempt);
+  const longest = status === 429 ? MAX_RATE_LIMIT_WAIT_SECONDS : MAX_UNAVAILABLE_WAIT_SECONDS;
+  return retryAfterSeconds <= longest ? retryAfterSeconds * 1000 : null;
+}
+
+/** Seconds the server asked for, or `null` when it did not say. */
+function parseRetryAfter(response: Response, body: ApiErrorBody): number | null {
   const header = response.headers.get('retry-after');
   if (header) {
     const seconds = Number(header);
@@ -86,12 +103,52 @@ function parseRetryAfter(response: Response, body: ApiErrorBody): number {
   }
   // Fall back to the JSON field for routes that predate the headers.
   const field = body.retryAfterSeconds;
-  if (typeof field === 'number' && Number.isFinite(field)) return field;
-  return 1;
+  if (typeof field === 'number' && Number.isFinite(field) && field >= 0) return field;
+  return null;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** A proxy can answer with HTML; that must not hide the real status behind a parse error. */
+function parseErrorBody(text: string): ApiErrorBody {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === 'object' ? (parsed as ApiErrorBody) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The typed error for a request that got no whole answer. */
+function connectionFailure(
+  method: string,
+  path: string,
+  options: RequestOptions,
+  cause: unknown,
+): SeatLayerConnectionError {
+  // A caller-initiated abort is a decision, not a failure to retry.
+  if (options.signal?.aborted) throw cause;
+  return new SeatLayerConnectionError(
+    `Request to ${method} ${path} failed: ${(cause as Error)?.message ?? 'unknown error'}`,
+    cause,
+  );
+}
+
+/** Wait, but stop at once when the caller aborts. */
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export class HttpClient {
@@ -176,7 +233,7 @@ export class HttpClient {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.#secretKey}`,
       Accept: responseType === 'text' ? 'text/csv, application/json' : 'application/json',
-      'User-Agent': '@seatlayer/server',
+      'User-Agent': `@seatlayer/server/${VERSION}`,
     };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.rawBody !== undefined) {
@@ -214,39 +271,55 @@ export class HttpClient {
               : {}),
         });
       } catch (cause) {
-        // A caller-initiated abort is a decision, not a failure to retry.
-        if (options.signal?.aborted) throw cause;
-        lastError = new SeatLayerConnectionError(
-          `Request to ${method} ${path} failed: ${(cause as Error)?.message ?? 'unknown error'}`,
-          cause,
-        );
-        if (attempt < totalAttempts - 1) {
-          await sleep(backoffMs(attempt, null));
-          continue;
-        }
-        throw lastError;
-      }
-
-      const requestId = response.headers.get('x-request-id');
-
-      if (response.ok) {
-        options.onResponse?.(response);
-        if (response.status === 204) return undefined as T;
-        const text = await response.text();
-        if (responseType === 'text') return text as T;
-        return (text ? JSON.parse(text) : undefined) as T;
-      }
-
-      const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-      const retryAfter = parseRetryAfter(response, body);
-
-      if (isRetryableStatus(response.status) && attempt < totalAttempts - 1) {
-        await sleep(backoffMs(attempt, response.status === 429 ? retryAfter : null));
+        lastError = connectionFailure(method, path, options, cause);
+        if (attempt === totalAttempts - 1) throw lastError;
+        await sleep(jitterMs(attempt), options.signal);
         continue;
       }
 
+      if (response.ok) options.onResponse?.(response);
+      let text = '';
+      try {
+        if (response.status !== 204) text = await response.text();
+      } catch (cause) {
+        // A success cut off half-way is the same fault as no answer at all. A cut
+        // error body still has its status, so that one maps to its typed error below.
+        if (response.ok || options.signal?.aborted) {
+          lastError = connectionFailure(method, path, options, cause);
+          if (attempt === totalAttempts - 1) throw lastError;
+          await sleep(jitterMs(attempt), options.signal);
+          continue;
+        }
+      }
+
+      if (response.ok) {
+        if (responseType === 'text') return text as T;
+        if (!text) return undefined as T;
+        try {
+          return JSON.parse(text) as T;
+        } catch (cause) {
+          throw new SeatLayerConnectionError(
+            `${method} ${path} answered ${response.status} with a body that is not JSON.`,
+            cause,
+          );
+        }
+      }
+
+      const body = parseErrorBody(text);
+      const retryAfter = parseRetryAfter(response, body);
+
+      if (isRetryableStatus(response.status) && attempt < totalAttempts - 1) {
+        const delay = retryDelayMs(response.status, attempt, retryAfter);
+        if (delay !== null) {
+          await sleep(delay, options.signal);
+          continue;
+        }
+      }
+
       options.onResponse?.(response);
-      throw errorFromResponse(response.status, body, requestId, retryAfter);
+      throw errorFromResponse(
+        response.status, body, response.headers.get('x-request-id'), retryAfter ?? 1,
+      );
     }
 
     // Only reachable if maxRetries is 0.

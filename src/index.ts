@@ -7,8 +7,10 @@
 import { HttpClient, type ClientOptions } from './http.js';
 import { Charts } from './resources/charts.js';
 import { Channels } from './resources/channels.js';
+import { Customers } from './resources/customers.js';
 import { EventSeriesResource } from './resources/event-series.js';
 import { Events } from './resources/events.js';
+import { Guests } from './resources/guests.js';
 import { Holders } from './resources/holders.js';
 import { Inventory } from './resources/inventory.js';
 import { Orders } from './resources/orders.js';
@@ -18,13 +20,15 @@ import { Seasons } from './resources/seasons.js';
 import { Templates } from './resources/templates.js';
 import { Webhooks } from './resources/webhooks.js';
 import { Workspaces } from './resources/workspaces.js';
-import type { ReadinessReport } from './types.js';
+import type { KeyIdentity, ReadinessReport } from './types.js';
 
 export class SeatLayer {
   readonly charts: Charts;
   readonly channels: Channels;
+  readonly customers: Customers;
   readonly events: Events;
   readonly eventSeries: EventSeriesResource;
+  readonly guests: Guests;
   readonly holders: Holders;
   readonly inventory: Inventory;
   readonly orders: Orders;
@@ -47,8 +51,10 @@ export class SeatLayer {
 
     this.charts = new Charts(this.#http);
     this.channels = new Channels(this.#http);
+    this.customers = new Customers(this.#http);
     this.events = new Events(this.#http);
     this.eventSeries = new EventSeriesResource(this.#http);
+    this.guests = new Guests(this.#http);
     this.holders = new Holders(this.#http);
     this.inventory = new Inventory(this.#http);
     this.orders = new Orders(this.#http);
@@ -60,9 +66,17 @@ export class SeatLayer {
     this.workspaces = new Workspaces(this.#http);
   }
 
-  /** Dependency-aware readiness probe. Unauthenticated upstream. */
-  ready(): Promise<ReadinessReport> {
-    return this.#http.get('/health/ready');
+  /**
+   * Dependency-aware readiness probe. Unauthenticated upstream. `deep` also checks the services
+   * behind the API.
+   */
+  ready(options: { deep?: boolean } = {}): Promise<ReadinessReport> {
+    return this.#http.get('/health/ready', { query: { deep: options.deep ? 1 : undefined } });
+  }
+
+  /** Check the secret key and read the organization, mode and scopes it belongs to. */
+  retrieveMe(): Promise<KeyIdentity> {
+    return this.#http.get('/v1/me');
   }
 
   /**
@@ -75,7 +89,14 @@ export class SeatLayer {
   }
 }
 
-export { verifyWebhook, WebhookVerificationError, type VerifyWebhookOptions } from './webhooks-verify.js';
+export {
+  verifyTimedWebhook,
+  verifyWebhook,
+  WebhookVerificationError,
+  type VerifyTimedWebhookOptions,
+  type VerifyWebhookOptions,
+} from './webhooks-verify.js';
+export type { WebhookTestResult } from './resources/webhooks.js';
 export {
   SeatLayerError,
   SeatLayerAuthError,
@@ -100,6 +121,7 @@ export type {
   PerformanceGroupLifecycleResult,
   PerformanceGroupListOptions,
   PerformanceGroupPerformance,
+  UpdatePerformanceGroupParams,
 } from './resources/performance-groups.js';
 export {
   SeasonLifecycleTimeoutError,
@@ -111,6 +133,7 @@ export {
   type RefundSeasonPerformanceParams,
   type UpdateSeasonParams,
   type Season,
+  type SeasonListItem,
   type SeasonCompatibilityIssue,
   type SeasonBuyerAccessReveal,
   type SeasonBuyerAccessSession,
@@ -187,6 +210,8 @@ export {
   type SeasonOccurrence,
   type SeasonAmendment,
   type SeasonAmendmentKind,
+  type SeasonAmendmentResult,
+  type SeasonCustomersNotified,
   type SeasonAmendmentRequestKind,
   type SeasonReport,
   type SeasonOperationSummary,
@@ -200,11 +225,80 @@ export {
   type SeasonRenewalCheckoutStarted,
   type DeclineSeasonRenewalOfferParams,
   type SeasonValidation,
+  type ValidateSeasonParams,
   type WaitForSeasonLifecycleOptions,
 } from './resources/seasons.js';
 export {
   SeasonRenewalTimeoutError, isSeasonDateLeavePending, seasonDateCancelVoidJobId, seasonHolderImportRowsPerCall,
 } from './resources/seasons.js';
+export type {
+  ChartLinkedEvent,
+  ChartPublishResult,
+  ChartUpdateResult,
+  CreatePanoramaManifestJobParams,
+  PanoramaManifestJob,
+  PanoramaManifestJobDetail,
+  PanoramaManifestJobStarted,
+  UpdateChartParams,
+} from './resources/charts.js';
+export type {
+  CreateCustomerHandoffParams,
+  CustomerHandoff,
+  CustomerHandoffRevocation,
+  RevokeCustomerHandoffsParams,
+} from './resources/customers.js';
+export type {
+  AddEventGuestsParams,
+  CreateEventGuestPartyParams,
+  CreateEventGuestSourceParams,
+  EventGuest,
+  EventGuestBatch,
+  EventGuestFilter,
+  EventGuestGroupRule,
+  EventGuestGroups,
+  EventGuestHistory,
+  EventGuestImport,
+  EventGuestInput,
+  EventGuestListOptions,
+  EventGuestOrigin,
+  EventGuestPage,
+  EventGuestPartnerResult,
+  EventGuestParty,
+  EventGuestProblem,
+  EventGuestSeat,
+  EventGuestSeating,
+  EventGuestSendResult,
+  EventGuestSource,
+  EventGuestSourceMapping,
+  EventGuestSourceSample,
+  EventGuestSourceWithSecret,
+  EventGuestStatus,
+  EventGuestSummary,
+  EventGuestTarget,
+  GiveEventGuestsBestSeatsParams,
+  GiveEventGuestsToPartnerParams,
+  GuestEvent,
+  GuestEventListOptions,
+  GuestEventName,
+  ImportEventGuestsParams,
+  UpdateEventGuestParams,
+  UpdateEventGuestSourceParams,
+} from './resources/guests.js';
+export type {
+  BlockBestAvailableParams,
+  BlockBestAvailableResult,
+  InventoryBookingChangeListOptions,
+  InventoryBookingChangePage,
+  InventoryBookingListOptions,
+  PutUpForResaleParams,
+  PutUpForResaleResult,
+  RemoveFromResaleResult,
+  ResaleListing,
+  ResaleSummary,
+} from './resources/inventory.js';
+export type {
+  WebhookReplayResult,
+} from './resources/webhooks.js';
 export type {
   AccessLink,
   AccessLinkReveal,
@@ -222,6 +316,7 @@ export type {
   ChannelCounts,
   ChannelListResult,
   ChannelPreviewAudience,
+  ChannelPriceOverride,
   ChannelReport,
   ChannelReportEnvelope,
   ChannelReportResult,
@@ -233,25 +328,51 @@ export type {
 } from './resources/channels.js';
 export { PUBLIC_CHANNEL_ID } from './resources/channels.js';
 export type {
+  CopyEventParams,
   CreateEventDiscountCodeParams,
   EventBookingFee,
+  EventBookingFeeRule,
   EventBuyerCheckout,
   EventBuyerCheckoutOption,
   EventBuyerCheckoutReplaceResult,
   EventBuyerCheckoutState,
+  EventCategoryPrice,
   EventChartUpdateResult,
+  EventCheckInListOptions,
+  EventCheckInPage,
   EventDiscountCode,
+  EventDiscountCodeBatch,
+  EventDiscountCodeList,
+  EventDiscountCodeTicketType,
+  EventDiscountTerms,
+  EventGroup,
+  EventGroupBookings,
+  EventGroupDiscountInput,
+  EventGroupDiscountList,
+  EventGroupList,
   EventListOptions,
   EventPage,
   EventPaymentGatewayAssignment,
   EventPaymentGatewayOptions,
+  EventPricing,
+  EventPricingResult,
   EventSalesPreflightResult,
   EventSalesReadiness,
   EventSalesState,
   EventSalesTransitionResult,
+  EventTierPrice,
+  EventTime,
   EventUpdateParams,
+  EventWhoCanBook,
   PosterImage,
+  SeatPriceList,
+  SeatPriceSet,
+  SeatPricesResult,
+  UnarchiveEventResult,
   UpdateEventDiscountCodeParams,
+  UpdateEventGroupBookingsParams,
+  UpdateEventPricingParams,
+  UpdateSeatPricesParams,
 } from './resources/events.js';
 export type {
   AddEventSeriesDatesParams,

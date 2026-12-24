@@ -2,12 +2,29 @@
 
 export type KeyMode = 'live' | 'test';
 
+/** What a secret key belongs to and may do. */
+export interface KeyIdentity {
+  organization: { id: string; name: string | null; [key: string]: unknown };
+  key: {
+    id: string;
+    label: string | null;
+    mode: KeyMode;
+    environment: string | null;
+    /** `null` when the key may do everything. */
+    scopes: string[] | null;
+    [key: string]: unknown;
+  };
+  modules: { guestLists: boolean; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
 export type ReadinessState = 'healthy' | 'degraded' | 'unavailable';
 
 export interface ReadinessReport {
   state: ReadinessState;
   version: string;
   checkedAt: string;
+  mainDatabase: string;
   dependencies: Array<{
     name: string;
     state: ReadinessState;
@@ -94,6 +111,11 @@ export interface EventSectionStates {
 export interface EventEnvelope {
   meta: EventMeta;
   sectionStates?: EventSectionStates;
+  /**
+   * Only on a create that sent no `timezone`: the zone it got, also in `meta.timezone`, and where
+   * that came from.
+   */
+  timezoneDefault?: { applied: string; from: 'chart' | 'workspace' | 'organization' };
 }
 
 export interface EventDetail {
@@ -104,6 +126,8 @@ export interface EventDetail {
   chartUpdate?: {
     behind: boolean;
     canAutoUpdate: boolean;
+    /** When the chart's newest version was published. */
+    chartVersionAt?: string | null;
   };
 }
 
@@ -138,15 +162,32 @@ export interface EventConfigurationBindingUpdateParams {
   configuration: EventConfigurationRef | null;
 }
 
+/** Whether buyers can book now, and the times that open and close the sale. Epoch milliseconds. */
+export interface EventSalesWindow {
+  online: 'open' | 'closed' | 'not_open' | 'ended';
+  openAt?: number | null;
+  closeAt: number | null;
+  autoEndAt: number | null;
+  /** When online sales closed or the event ended. */
+  closedAt: number | null;
+  closedBy: 'schedule' | 'api' | 'member' | null;
+  /** The box office and the door go on selling until the event ends. */
+  venueSelling: boolean;
+  ended: boolean;
+}
+
 export interface SalesAliasResult {
   status: string;
   state: string;
   revision: number;
   changed: boolean;
+  sales?: EventSalesWindow;
 }
 
 export interface ArchiveEventResult {
   status: 'archived';
+  /** False when the event was archived already. */
+  changed: boolean;
 }
 
 /** A live ticket release, including server-computed quota consumption. */
@@ -204,6 +245,10 @@ export interface HoldLineItem {
   channelId?: string | null;
   accessSource?: AccessSource;
   releaseId?: string | null;
+  /** The channel price list the price came from. */
+  channelPricingVersion?: number;
+  /** The suite the object is in. */
+  suite?: { id: string; name: string };
 }
 
 export interface HoldResult {
@@ -443,6 +488,10 @@ export interface EventReportEnvelope {
   report: EventReport;
   event: EventMeta;
   categories: Array<{ key: string; label: string; color: string; price: number }>;
+  /** When these figures were read, in epoch milliseconds. A stored report can be 30 seconds behind. */
+  asOf?: number;
+  /** `snapshot` is the stored report; `object` was read from the event just now. */
+  source?: 'snapshot' | 'object';
 }
 
 /** Compatibility names retained from 0.2.0. */
@@ -511,6 +560,8 @@ export interface Workspace {
   isDefault: boolean;
   externalRef?: string | null;
   defaultRegion: EventHostingRegion;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export type EventHostingRegion =
@@ -534,6 +585,7 @@ export type WebhookEventName =
   | 'object.resale.sold'
   | 'customer.created'
   | 'customer.email_changed'
+  | 'customer.email_news_removed'
   | 'order.paid'
   | 'order.refunded'
   | 'order.cancelled'
@@ -578,7 +630,13 @@ export type WebhookEventName =
   | 'season.order.paid'
   | 'season.order.refunded'
   | 'series.created'
-  | 'series.dates_added';
+  | 'series.dates_added'
+  | 'guest.added'
+  | 'guest.seat_chosen'
+  | 'guest.seat_changed'
+  | 'guest.released'
+  | 'guest.removed'
+  | 'ticket.checked_in';
 
 export interface Webhook {
   id: string;
@@ -592,6 +650,17 @@ export interface Webhook {
   environment: string | null;
   /** Successful delivery percentage over the trailing seven days. */
   uptime7d: number | null;
+  /**
+   * `pending` waits for its first test. `auto_paused` was paused by SeatLayer after too many
+   * failures.
+   */
+  status: 'active' | 'pending' | 'auto_paused' | 'paused';
+  verifiedAt: number | null;
+  pausedAt: number | null;
+  failingSince: number | null;
+  failedTries: number;
+  /** What your address last answered, and when. */
+  lastAnswer: { status: number; at: number } | null;
   [key: string]: unknown;
 }
 
@@ -621,6 +690,8 @@ export interface WebhookDelivery {
 export type ManageCapability =
   | 'event:view'
   | 'event:block'
+  | 'event:categories:manage'
+  | 'event:tables:manage'
   | 'event:cancel'
   | 'event:reports'
   | 'event:orders:read'

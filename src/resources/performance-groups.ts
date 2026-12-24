@@ -12,6 +12,14 @@ export interface PerformanceGroup {
   workspaceId: string;
   mode: KeyMode;
   environment: string | null;
+  /** `flexible_dates` lets a buyer choose some of the dates; `fixed` sells the whole run. */
+  inclusionMode: 'fixed' | 'flexible_dates';
+  /** The same seat on every date, or a seat for each. */
+  selectionMode: 'same_seat' | 'per_performance';
+  audience: 'private' | 'unlisted' | 'public';
+  salesState: 'closed' | 'open' | 'paused';
+  /** Who takes the money: SeatLayer checkout or your own. Null until you choose. */
+  checkoutMode: 'seatlayer' | 'integrator' | null;
   chartId: string;
   sourceChartKey: string;
   inventoryModelVersion: number;
@@ -152,6 +160,13 @@ export interface CreatePerformanceGroupParams {
   name: string;
   eventKeys: string[];
   externalRef?: string | null;
+  /** `fixed` (the default) sells the whole run; with `flexible_dates` a buyer chooses some dates. */
+  inclusionMode?: 'fixed' | 'flexible_dates';
+  /** The same seat on every date, or one chosen for each. */
+  selectionMode?: 'same_seat' | 'per_performance';
+  audience?: 'private' | 'unlisted' | 'public';
+  /** `seatlayer`: SeatLayer checkout sells it. */
+  checkoutMode?: 'seatlayer' | 'integrator' | null;
 }
 
 export interface CreatePerformanceGroupBuyerAccessSessionParams {
@@ -162,6 +177,23 @@ export interface CreatePerformanceGroupBuyerAccessSessionParams {
   maxQuantity?: number | null;
   buyerRef?: string;
   partnerRef?: string;
+}
+
+export interface UpdatePerformanceGroupParams {
+  /** Revision from the latest performance group read. */
+  expectedRevision: number;
+  /** New name. */
+  name?: string;
+  /** Your own reference, or null to clear it. */
+  externalRef?: string | null;
+  /** `same_seat` or `per_performance`. */
+  selectionMode?: 'same_seat' | 'per_performance';
+  /** `private`, `unlisted` or `public`. */
+  audience?: 'private' | 'unlisted' | 'public';
+  /** `closed`, `open` or `paused`. */
+  salesState?: 'closed' | 'open' | 'paused';
+  /** `seatlayer`, `integrator`, or null to clear it. */
+  checkoutMode?: 'seatlayer' | 'integrator' | null;
 }
 
 /**
@@ -205,6 +237,19 @@ export class PerformanceGroups {
 
   retrievePerformanceGroup(performanceGroupKey: string): Promise<{ performanceGroup: PerformanceGroupDetail }> {
     return this.#http.get(`/v1/performance-groups/${encodeURIComponent(performanceGroupKey)}`);
+  }
+
+  /**
+   * Update a performance group's name and sales settings. The expected revision stops two writers
+   * overwriting each other. Sent once.
+   */
+  updatePerformanceGroup(
+    performanceGroupKey: string,
+    params: UpdatePerformanceGroupParams,
+  ): Promise<{ performanceGroup: PerformanceGroupDetail }> {
+    return this.#http.patch(`/v1/performance-groups/${encodeURIComponent(performanceGroupKey)}`, {
+      body: params,
+    });
   }
 
   /** Delete only a draft group. Active and closed runs retain their audit identity. */

@@ -1,8 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (2026-12-24)
 
-- Docs: answer `401` (not `400`) to a delivery that fails verification, as the webhook docs do in every language. Comment and README only; nothing in the package's behaviour changes.
+- New: guest lists. `guests` has 30 calls that put named guests on an event
+  (`guests.addEventGuests`), send each one a personal link (`guests.sendEventGuestLinks`), give them
+  seats (`guests.giveEventGuestsBestSeats`), take guests from another tool
+  (`guests.createEventGuestSource`) and list what changed (`guests.listGuestEvents`).
+- New: event prices (`events.updateEventPricing`), a price for single seats
+  (`events.updateSeatPrices`), group discounts (`events.replaceEventGroupDiscounts`), group bookings
+  (`events.updateEventGroupBookings`) and the tickets scanned at the door
+  (`events.listEventCheckIns`).
+- New: `events.copy`, `events.end` and `events.unarchive`;
+  `performanceGroups.updatePerformanceGroup`; `inventory.blockBestAvailable`;
+  `inventory.listBookingChanges`, which lists each new booking and cancellation once; and resale
+  (`inventory.putUpForResale`).
+- New: `customers.createCustomerHandoff` signs your own member in to their SeatLayer pages,
+  `retrieveMe` reads what your key belongs to, and `charts.createPanoramaManifestJob` prepares 360°
+  photos.
+- New: `webhooks.sendTest`, `webhooks.rotateSecret` and `webhooks.replayDelivery`.
+- New: `verifyTimedWebhook` checks the `X-SeatLayer-Timed-Signature` header and refuses a delivery
+  sent more than five minutes ago. `verifyWebhook` works as before.
+- The types list all 65 webhook events and all 14 manage permissions, and `webhooks.create` and
+  `webhooks.update` take an event name that is newer than this version.
+- The types name more of what the API answers: for example `linkedEvents` on
+  `charts.publish`, `sales` on `events.close`, `batches` on `events.listEventDiscountCodes`,
+  `inclusionMode` and `salesState` on a performance group, `planCount` on `seasons.listSeasons`, and
+  `customersNotified` on a season's date changes.
+- New options: `events.create` takes `salesCloseAt`, `autoEndAt`, `whoCanBook`, `bookingMode` and
+  `buyerCheckout`; best available takes `nearLabels` and `preferAisle`; `inventory.book` takes
+  `blockRef`; `inventory.block` takes `reason`; `inventory.listBookings` takes `channel`, `from` and
+  `to`; `channels.updateChannel` takes `priceOverrides` and `salesEndAt`;
+  `performanceGroups.createPerformanceGroup` takes `inclusionMode`, `selectionMode`, `audience` and
+  `checkoutMode`; `orders.listOrders` takes `email` and `number`; `sessions.createDesignerSession`
+  takes `locale`. A booking fee can depend on the price or the ticket type
+  (`events.replaceEventBookingFee`), and a discount code can be limited to ticket types, a number of
+  tickets, or one use per buyer.
+- New options on `seasons`, among them `workspaceId` and `singleTicketsAt`.
+- Fixed: an answer cut half-way through its body came out as a raw `TypeError: terminated`, and a
+  read was not retried. It is now a `SeatLayerConnectionError`, and reads and exact-replay
+  mutations retry it. A success that is not JSON is a `SeatLayerConnectionError` too.
+- `Retry-After` is honoured on a `503` as well as a `429`: up to 10 and 60 seconds. When the API
+  asks for longer, the error comes back at once instead of blocking your request for that long.
+- Aborting the `signal` now also ends a wait between two attempts.
+- The `User-Agent` header carries the version (`@seatlayer/server/0.11.0`).
+- Docs: answer `401` (not `400`) to a webhook delivery that fails verification.
 
 ## 0.9.0 (2026-11-11)
 

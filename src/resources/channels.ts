@@ -35,6 +35,14 @@ export interface CreateBuyerAccessSessionParams {
   clientRequestId?: string;
 }
 
+/** A channel's own price for one ticket type. */
+export interface ChannelPriceOverride {
+  categoryKey: string;
+  /** `null` for a category without ticket types. */
+  tierId: string | null;
+  price: number;
+}
+
 export interface Channel {
   id: string;
   name: string;
@@ -44,6 +52,10 @@ export interface Channel {
   externalRef: string | null;
   accessIntent: ChannelAccessIntent;
   archiveDestination: string | null;
+  priceOverrides: ChannelPriceOverride[];
+  pricingVersion: number;
+  /** When the channel closes, in epoch milliseconds. */
+  salesEndAt?: number | null;
   createdAt: number;
   updatedAt: number;
   archivedAt: number | null;
@@ -293,6 +305,15 @@ export class Channels {
     /** Confirm an intent switch after reviewing active links and sessions. */
     acknowledgeLiveAccess?: boolean;
     reason?: string;
+    /**
+     * Replaces the channel's own prices, up to 500; an empty list removes them all. It needs
+     * `expectedPricingVersion`.
+     */
+    priceOverrides?: ChannelPriceOverride[];
+    /** The `pricingVersion` you last read. */
+    expectedPricingVersion?: number;
+    /** Closes the channel at this time: epoch milliseconds, or ISO 8601 with an offset. */
+    salesEndAt?: number | string | null;
   }): Promise<{
     ok: true;
     channel: Channel;
@@ -304,6 +325,9 @@ export class Channels {
         accessIntent: params.accessIntent,
         acknowledgeLiveAccess: params.acknowledgeLiveAccess,
         reason: params.reason,
+        priceOverrides: params.priceOverrides,
+        expectedPricingVersion: params.expectedPricingVersion,
+        salesEndAt: params.salesEndAt,
       },
     });
   }

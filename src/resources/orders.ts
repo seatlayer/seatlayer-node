@@ -68,6 +68,10 @@ export interface OrderListOptions {
   seasonKey?: string;
   /** Only this holder's orders: the season order with this id and renewals offered to this reference. */
   holderRef?: string;
+  /** Only the orders of the buyer with this email address. */
+  email?: string;
+  /** Only the order with this number (`displayRef`), with or without its `#` and space. */
+  number?: string;
   status?: OrderStatus;
   /** Created at or after, in epoch milliseconds. */
   from?: number;
@@ -190,6 +194,8 @@ export class Orders {
       eventKey: options.eventKey,
       seasonKey: options.seasonKey,
       holderRef: options.holderRef,
+      email: options.email,
+      number: options.number,
       status: options.status,
       from: options.from,
       to: options.to,

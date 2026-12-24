@@ -16,6 +16,39 @@ export interface ChartPage {
   nextCursor?: string;
 }
 
+export interface ChartUpdateResult {
+  meta: ChartMeta;
+  /** What stops the draft from being published, as codes. */
+  publishBlockers?: { count: number; codes: string[] };
+}
+
+/** An event that is still on an older version of a published chart. */
+export interface ChartLinkedEvent {
+  key: string;
+  name: string;
+  startsAt: number | null;
+  booked: number;
+  held: number;
+  blocked: number;
+  /** `reviewed`: the event has bookings, holds or blocks that `events.updateChart` keeps. */
+  updatePath: 'safe' | 'reviewed';
+  /** Why the event cannot take the new version. */
+  reason?: 'configuration_bound' | 'group_locked' | 'season_locked';
+  season?: { key: string; name: string };
+}
+
+export interface ChartPublishResult {
+  meta: ChartMeta;
+  refreshedEvents: number;
+  eventsNeedingManualUpdate: number;
+  manualUpdates: Array<{ key: string; name: string }>;
+  pricingReviews: Array<{
+    key: string; name: string; held: number; booked: number; revision: number; chartPriceSha: string;
+  }>;
+  /** Every event still on an older version. Move one with `events.updateChart`. */
+  linkedEvents?: ChartLinkedEvent[];
+}
+
 export interface CopyChartParams {
   name?: string;
   /** `null` explicitly clears the source chart's external reference. */
@@ -30,6 +63,61 @@ export interface CopyChartParams {
 
 export interface CopyChartOptions {
   idempotencyKey?: string;
+}
+
+export interface CreatePanoramaManifestJobParams {
+  /** The manifest itself, up to 2 MiB. */
+  text: string;
+  /** `csv` or `json`. */
+  format: 'csv' | 'json';
+  /** `updatedAt` of the chart draft the manifest was made for. */
+  expectedUpdatedAt: number;
+}
+
+export interface PanoramaManifestJob {
+  id: string;
+  chartId: string;
+  expectedUpdatedAt: number;
+  format: 'csv' | 'json';
+  state: 'queued' | 'processing' | 'ready' | 'applied' | 'failed' | 'cancelled';
+  progress: { rows: number; ready: number; failed: number; [key: string]: unknown };
+  attempts: number;
+  createdAt: number;
+  updatedAt: number;
+  appliedUpdatedAt: number | null;
+  [key: string]: unknown;
+}
+
+export interface PanoramaManifestJobStarted {
+  job: PanoramaManifestJob;
+  /** The same manifest was already sent for this draft: this is that job. */
+  deduplicated: boolean;
+  [key: string]: unknown;
+}
+
+interface ChartMetadataFields {
+  name?: string;
+  /** How many problems your own check found; kept with the chart. */
+  issues?: number;
+  externalRef?: string | null;
+}
+
+/** A new document with its concurrency token, or metadata alone. */
+export type UpdateChartParams =
+  | (ChartMetadataFields & { doc: Record<string, unknown>; expectedUpdatedAt: number })
+  | (ChartMetadataFields & { doc?: undefined; expectedUpdatedAt?: undefined });
+
+export interface PanoramaManifestJobDetail {
+  job: PanoramaManifestJob;
+  rows: Array<{
+    rowNumber: number;
+    scope: 'venue' | 'floor' | 'section' | 'row' | 'seat';
+    key: string;
+    state: 'pending' | 'processing' | 'ready' | 'failed';
+    error: { code: string; message: string | null; [key: string]: unknown } | null;
+    [key: string]: unknown;
+  }>;
+  [key: string]: unknown;
 }
 
 /**
@@ -98,9 +186,9 @@ export class Charts {
   }
 
   /**
-   * Replace a chart document.
+   * Replace a chart document, or change only its name, issue count or external reference.
    *
-   * `expectedUpdatedAt` is required by the API for optimistic concurrency and
+   * With a `doc`, `expectedUpdatedAt` is required by the API for optimistic concurrency and
    * is not optional here either: without it two concurrent writers silently
    * overwrite each other, and a seat map is exactly the kind of document where
    * that loses work. Read it from `retrieve()` immediately before writing.
@@ -108,11 +196,7 @@ export class Charts {
    * The Designer is the authoring surface. Reach for this for bulk programmatic
    * edits and migrations, not for drawing.
    */
-  update(chartId: string, params: {
-    doc: Record<string, unknown>;
-    expectedUpdatedAt: number;
-    name?: string;
-  }): Promise<{ meta: ChartMeta }> {
+  update(chartId: string, params: UpdateChartParams): Promise<ChartUpdateResult> {
     return this.#http.put(`/v1/charts/${encodeURIComponent(chartId)}`, { body: params });
   }
 
@@ -146,7 +230,25 @@ export class Charts {
   }
 
   /** Publish the draft. An event can only be created from a published chart. */
-  publish(chartId: string): Promise<{ meta: ChartMeta }> {
+  publish(chartId: string): Promise<ChartPublishResult> {
     return this.#http.post(`/v1/charts/${encodeURIComponent(chartId)}/publish`);
+  }
+
+  /**
+   * Start a job that adds seat-view panoramas to a chart draft from a CSV or JSON manifest. Sending
+   * the same manifest again for the same draft answers the job that is already there. Sent once.
+   */
+  createPanoramaManifestJob(
+    chartId: string,
+    params: CreatePanoramaManifestJobParams,
+  ): Promise<PanoramaManifestJobStarted> {
+    return this.#http.post(`/v1/charts/${encodeURIComponent(chartId)}/panorama-manifests`, { body: params });
+  }
+
+  /** Read a panorama manifest job's state and rows. */
+  retrievePanoramaManifestJob(chartId: string, jobId: string): Promise<PanoramaManifestJobDetail> {
+    return this.#http.get(
+      `/v1/charts/${encodeURIComponent(chartId)}/panorama-manifests/${encodeURIComponent(jobId)}`,
+    );
   }
 }
