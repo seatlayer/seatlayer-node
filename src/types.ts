@@ -316,10 +316,32 @@ export interface HoldParams extends TrustedInventoryAccess {
   replaceHoldId?: string;
 }
 
+/** An accessibility need that best available can ask for. A newer name is accepted too. */
+export type AccessibilityNeed =
+  | 'wheelchair'
+  | 'companion'
+  | 'semi-ambulatory'
+  | 'designated-aisle'
+  | 'step-free'
+  | 'hearing'
+  | 'cart'
+  | 'sign-language'
+  | 'low-vision'
+  | 'sensory-friendly'
+  | 'plus-size'
+  | 'lift-armrest'
+  | (string & {});
+
 export interface HoldBestAvailableParams extends TrustedInventoryAccess {
   qty: number;
   categoryKey?: string;
   zoneId?: string;
+  /** Picks objects close to these ones: 1 to 10 labels. */
+  nearLabels?: string[];
+  /** Starts from the aisle. */
+  preferAisle?: boolean;
+  /** Only seats with at least one of these accessibility needs. */
+  accessibility?: AccessibilityNeed[];
   ttlMs?: number;
 }
 
@@ -338,6 +360,12 @@ export interface BookBestAvailableParams extends TrustedInventoryAccess {
   bookingRef: string;
   categoryKey?: string;
   zoneId?: string;
+  /** Picks objects close to these ones: 1 to 10 labels. */
+  nearLabels?: string[];
+  /** Starts from the aisle. */
+  preferAisle?: boolean;
+  /** Only seats with at least one of these accessibility needs. */
+  accessibility?: AccessibilityNeed[];
 }
 
 export interface UnbookParams {
@@ -532,6 +560,8 @@ export interface BookResult {
 export interface BestAvailableHoldResult extends HoldResult {
   labels: string[];
   zoneId?: string;
+  /** Too few other seats were free: the pick holds a wheelchair space or companion seat nobody asked for. */
+  onlyWheelchairPlacesLeft?: true;
 }
 
 export interface BestAvailableBookResult {
@@ -540,6 +570,8 @@ export interface BestAvailableBookResult {
   items: HoldLineItem[];
   bookingRef: string;
   zoneId?: string;
+  /** Too few other seats were free: the pick holds a wheelchair space or companion seat nobody asked for. */
+  onlyWheelchairPlacesLeft?: true;
 }
 
 /** @deprecated Use `BestAvailableBookResult`. */

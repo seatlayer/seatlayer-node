@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0 (2026-12-25)
+
+- New: `inventory.holdBestAvailable`, `inventory.bookBestAvailable` and
+  `inventory.blockBestAvailable` take `accessibility`: only seats with at least one of these
+  accessibility needs. With `wheelchair`, the companion seat beside the space may be picked too.
+- New: when too few other seats were free and the pick holds a wheelchair space or a companion seat
+  nobody asked for, the answer has `onlyWheelchairPlacesLeft: true`.
+- The exported types `HoldBestAvailableParams` and `BookBestAvailableParams` name `nearLabels` and
+  `preferAisle` too.
+
 ## 0.11.0 (2026-12-24)
 
 - New: guest lists. `guests` has 30 calls that put named guests on an event
