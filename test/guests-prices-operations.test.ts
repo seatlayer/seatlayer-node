@@ -192,10 +192,10 @@ describe('Resale, best-available blocks and booking changes', () => {
         name: 'blockBestAvailable',
         run: (sdk) => sdk.inventory.blockBestAvailable(
           'ev a/1',
-          { qty: 3, releaseAt: 1798848000000, blockRef: 'offer-1', categoryKey: 'stalls', zoneId: 'zone-1', nearLabels: ['A-1'], preferAisle: true, channelIds: ['ch_1'], ignoreChannelRestrictions: true, reason: 'Reseat' },
+          { qty: 3, releaseAt: 1798848000000, blockRef: 'offer-1', categoryKey: 'stalls', zoneId: 'zone-1', nearLabels: ['A-1'], preferAisle: true, accessibility: ['step-free'], channelIds: ['ch_1'], ignoreChannelRestrictions: true, reason: 'Reseat' },
         ),
         method: 'POST', path: '/v1/events/ev%20a%2F1/best-available-block',
-        body: { qty: 3, releaseAt: 1798848000000, blockRef: 'offer-1', categoryKey: 'stalls', zoneId: 'zone-1', nearLabels: ['A-1'], preferAisle: true, channelIds: ['ch_1'], ignoreChannelRestrictions: true, reason: 'Reseat' },
+        body: { qty: 3, releaseAt: 1798848000000, blockRef: 'offer-1', categoryKey: 'stalls', zoneId: 'zone-1', nearLabels: ['A-1'], preferAisle: true, accessibility: ['step-free'], channelIds: ['ch_1'], ignoreChannelRestrictions: true, reason: 'Reseat' },
       },
       {
         name: 'putUpForResale',

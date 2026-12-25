@@ -1,5 +1,6 @@
 import type { HttpClient } from '../http.js';
 import type {
+  AccessibilityNeed,
   BestAvailableBookResult,
   BestAvailableHoldResult,
   BookResult,
@@ -34,6 +35,8 @@ export interface BlockBestAvailableParams {
   nearLabels?: string[];
   /** Whether to prefer seats on an aisle. */
   preferAisle?: boolean;
+  /** Only seats with at least one of these accessibility needs. */
+  accessibility?: AccessibilityNeed[];
   /** Sales channels to pick from. */
   channelIds?: string[];
   /** Whether to pick from every channel. */
@@ -48,6 +51,8 @@ export interface BlockBestAvailableResult {
   items: HoldLineItem[];
   releaseAt: number;
   zoneId?: string;
+  /** Too few other seats were free: the pick holds a wheelchair space or companion seat nobody asked for. */
+  onlyWheelchairPlacesLeft?: true;
   [key: string]: unknown;
 }
 
@@ -189,6 +194,8 @@ export class Inventory {
     nearLabels?: string[];
     /** Starts from the aisle. */
     preferAisle?: boolean;
+    /** Only seats with at least one of these accessibility needs. */
+    accessibility?: AccessibilityNeed[];
     ttlMs?: number;
   }, options: { idempotencyKey?: string } = {}): Promise<BestAvailableHoldResult> {
     return this.#http.post(this.#path(eventKey, '/best-available'), {
@@ -202,6 +209,7 @@ export class Inventory {
         reason: params.reason,
         nearLabels: params.nearLabels,
         preferAisle: params.preferAisle,
+        accessibility: params.accessibility,
       },
       idempotencyKey: options.idempotencyKey,
     });
@@ -223,6 +231,8 @@ export class Inventory {
     nearLabels?: string[];
     /** Starts from the aisle. */
     preferAisle?: boolean;
+    /** Only seats with at least one of these accessibility needs. */
+    accessibility?: AccessibilityNeed[];
   }, options: { idempotencyKey?: string } = {}): Promise<BestAvailableBookResult> {
     const bookingRef = normalizedBookingRef(params.bookingRef);
     const result = await this.#http.post<Omit<BestAvailableBookResult, 'bookingRef'>>(
@@ -237,6 +247,7 @@ export class Inventory {
         reason: params.reason,
         nearLabels: params.nearLabels,
         preferAisle: params.preferAisle,
+        accessibility: params.accessibility,
       },
       idempotencyKey: options.idempotencyKey,
     });
