@@ -82,7 +82,7 @@ describe('Options added to existing calls in 0.11.0', () => {
         name: 'holdBestAvailable',
         run: (sdk) => sdk.inventory.holdBestAvailable('ev_1', { qty: 2, nearLabels: ['A-1'], preferAisle: true, accessibility: ['wheelchair'] }),
         method: 'POST', path: '/v1/events/ev_1/best-available',
-        body: { qty: 2, nearLabels: ['A-1'], preferAisle: true, accessibility: ['wheelchair'] },
+        body: { qty: 2, nearLabels: ['A-1'], preferAisle: true, accessibility: ['wheelchair'] }, holdKey: true,
       },
       {
         name: 'bookBestAvailable',

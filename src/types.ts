@@ -552,7 +552,10 @@ export interface EventLogPage {
 
 export interface BookResult {
   ok: true;
+  /** The objects this call booked. */
   booked: string[];
+  /** Asked objects that an earlier call with the same `bookingRef` had already booked. */
+  alreadyBooked?: string[];
   /** Normalized caller-owned reference echoed by the SDK. */
   bookingRef: string;
 }

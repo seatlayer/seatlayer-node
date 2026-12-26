@@ -584,8 +584,35 @@ requests.
 
 ## Reliability
 
-**Retries and idempotency.** Reads retry 408, 429 and 5xx responses with backoff. Forty-nine
-mutations use exact header replay: `charts.create`, `charts.copy`, `templates.instantiateTemplate`,
+**When the API is slow or away.** The SDK sends a call again after a dropped connection, a time-out,
+and a 408, 429 or 5xx answer. By default it sends it up to five times and waits about 0.5, 1, 2 and
+4 seconds in between, or as long as `Retry-After` says (up to 60 seconds after a 429, up to 10 after
+other answers). The first try of a read gets 5 seconds, because a server that is just starting can
+keep one request waiting while it answers the next one at once. Every other try gets `timeoutMs`,
+and the whole call `totalTimeoutMs`. Only the wait a 429 asks for may go past the default total; a
+total you set yourself is never passed.
+
+**What is safe to send again.**
+
+| Call | After a lost answer or a 5xx |
+| --- | --- |
+| Reads | Sent again |
+| The 49 changes with exact header replay (below), refunds among them | Sent again with the same `Idempotency-Key`. While the first try is still running, the SDK waits for its answer |
+| `inventory.hold`, `inventory.holdBestAvailable` | Sent again with a key made for that call, so you get the hold the first try made. `hold` with `replaceHoldId` is sent once |
+| `inventory.book`, `inventory.boxOfficeBook` | Sent again: one `bookingRef` books each seat once |
+| `inventory.release` | Sent again |
+| Every other change, and `request` with a change | Sent once |
+
+A change that is sent once still goes out again when it never reached the API (the connection was
+refused) and after a 429, because the API did nothing in both cases.
+
+**When every try fails.** You get the last failure: a `SeatLayerError` with the API's `status` and
+`code`, or a `SeatLayerConnectionError` when there was no usable answer. After a
+`SeatLayerConnectionError` or a 5xx the change may still have been made. For the 49 changes the error
+has `idempotencyKey`: send the same call with `{ idempotencyKey: error.idempotencyKey }` to finish it.
+For a booking send the same `bookingRef` again. For any other change, read the state first.
+
+**Exact header replay.** Forty-nine mutations use it: `charts.create`, `charts.copy`, `templates.instantiateTemplate`,
 `events.create`, `workspaces.create`, `performanceGroups.createPerformanceGroup`; 28 Season
 operations (`createSeason`, `updateSeason`, `deleteSeason`, `publishSeason`, `createSeasonPlan`,
 `updateSeasonPlan`, `deleteSeasonPlan`, `duplicateSeasonToLive`, `createSeasonHolderImport`,
@@ -601,26 +628,21 @@ and `releaseSeasonBlock`);
 `eventSeries.updateEventSeries`; `events.copy`; and `guests.addEventGuests`,
 `guests.importEventGuests`, `guests.sendEventGuestLinks`, `guests.remindEventGuests`, and
 `guests.giveEventGuestsToPartner`. The SDK generates one
-`Idempotency-Key` and reuses it for every attempt. All remaining SDK mutations are sent once; some
-have a server-side domain idempotency contract, but the SDK does not retry them automatically.
-
-**Booking safety.** Sending the same direct or box-office booking again with the same `bookingRef`
-never sells a seat twice, but the SDK still sends each booking once. Holds, best-available
-operations, show-once secret creation and raw mutations are also single-attempt; reconcile an
-unknown outcome before trying again.
+`Idempotency-Key` and reuses it for every attempt.
 
 ```ts
 new SeatLayer({
   secretKey: process.env.SEATLAYER_SECRET_KEY!,
-  maxRetries: 3,      // retries for reads and the 49 exact-header-replay mutations
-  timeoutMs: 30_000,  // per attempt
+  maxRetries: 5,           // the most times one call is sent; 1 turns repeats off
+  timeoutMs: 30_000,       // one try
+  totalTimeoutMs: 60_000,  // the whole call, with every try and wait
 });
 ```
 
 ## Escape hatch
 
-For surface this SDK does not wrap yet. Raw reads retain retries; raw mutations are single-attempt
-because the SDK cannot prove that an unknown operation supports exact replay:
+For surface this SDK does not wrap yet. Raw reads are sent again like any read. Raw changes are sent
+once, because the SDK cannot know that an unknown operation is safe to repeat:
 
 ```ts
 await seatlayer.request('POST', '/v1/events/ev_1/some-new-route', { body: { … } });

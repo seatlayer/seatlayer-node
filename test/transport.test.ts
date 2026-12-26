@@ -92,7 +92,9 @@ describe('Retry-After', () => {
     ]);
     await sdk.events.list();
     expect(sent).toHaveLength(2);
-    expect(waits).toContain(5_000);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(5_000);
+    expect(waits[0]).toBeLessThanOrEqual(6_000);
   });
 
   it('gives a long 503 wait back at once', async () => {
@@ -108,7 +110,9 @@ describe('Retry-After', () => {
       { status: 200, body: '{"events":[]}' },
     ]);
     await short.sdk.events.list();
-    expect(waits).toContain(60_000);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThanOrEqual(60_000);
+    expect(waits[0]).toBeLessThanOrEqual(61_000);
 
     const long = stubbed([{ status: 429, headers: { 'retry-after': '3600' } }]);
     const error = await long.sdk.events.list().catch((caught) => caught);

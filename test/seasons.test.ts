@@ -2,7 +2,6 @@ import { describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   SeatLayer,
   SeatLayerError,
-  SeatLayerRateLimitError,
   SeatLayerValidationError,
   seasonDateCancelVoidJobId,
   isSeasonDateLeavePending,
@@ -207,14 +206,14 @@ describe('Season organizer resource', () => {
     const stub = stubFetch([
       { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
       { status: 200, body: { season: { key: 'sea_1', plans: [] } } },
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
+      { status: 503, body: { error: 'unavailable' } },
     ]);
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stub.fetch, maxRetries: 2 });
 
     await sdk.seasons.updateSeason('sea_1', { expectedRevision: 1, name: 'Replay' }, {
       idempotencyKey: 'stable-update',
     });
-    await expect(sdk.seasons.activateSeason('sea_1', 2)).rejects.toBeInstanceOf(SeatLayerRateLimitError);
+    await expect(sdk.seasons.activateSeason('sea_1', 2)).rejects.toMatchObject({ status: 503 });
 
     expect(stub.calls).toHaveLength(3);
     const headers = stub.calls.map((call) => call.init.headers as Record<string, string>);
@@ -320,12 +319,12 @@ describe('Season organizer resource', () => {
 
   it('never invisibly retries a show-once Season buyer-session mint', async () => {
     const stub = stubFetch([
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
+      { status: 503, body: { error: 'unavailable' } },
     ]);
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stub.fetch, maxRetries: 3 });
     await expect(sdk.seasons.createSeasonBuyerAccessSession('sea_1', {
       allowedOrigin: 'https://tickets.example', includePublic: true,
-    })).rejects.toBeInstanceOf(SeatLayerRateLimitError);
+    })).rejects.toMatchObject({ status: 503 });
     expect(stub.calls).toHaveLength(1);
   });
 
@@ -1322,7 +1321,7 @@ describe('Season organizer resource', () => {
       { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
       { status: 200, body: { holders: [], nextCursor: null } },
       { status: 503, body: { error: 'unavailable' } },
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
+      { status: 503, body: { error: 'unavailable' } },
       { status: 503, body: { error: 'unavailable' } },
     ]);
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stub.fetch, maxRetries: 2 });
@@ -1333,7 +1332,7 @@ describe('Season organizer resource', () => {
     });
     await expect(sdk.seasons.resendSeasonOrderTickets('sea_1', 'ord_1')).rejects.toBeInstanceOf(SeatLayerError);
     await expect(sdk.seasons.rotateSeasonRenewalOfferLink('sea_1', 'sro_1'))
-      .rejects.toBeInstanceOf(SeatLayerRateLimitError);
+      .rejects.toBeInstanceOf(SeatLayerError);
     await expect(sdk.seasons.returnSeasonOccurrenceInventory('sea_1', 'ev_1', {
       actionId: 'sra_1', bookingRef: 'order_1', planActivationId: 'spa_1', labels: ['A-1'],
       source: { bookingActionId: 'sba_1' },

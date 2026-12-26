@@ -5,12 +5,23 @@
  * API misbehaves, which is most of what separates a usable client from a thin
  * `fetch` wrapper.
  */
+import { Connections } from './connections.js';
 import {
   errorFromResponse,
   SeatLayerConnectionError,
   SeatLayerRateLimitError,
   type ApiErrorBody,
+  type SeatLayerError,
 } from './errors.js';
+import {
+  answerWaitMs,
+  backoffMs,
+  FIRST_READ_TIMEOUT_MS,
+  isRetryableStatus,
+  neverSent,
+  SHORTEST_TRY_MS,
+  type Repeat,
+} from './retry.js';
 import { VERSION } from './version.js';
 
 export interface ClientOptions {
@@ -18,10 +29,16 @@ export interface ClientOptions {
   secretKey: string;
   /** Override for self-hosted or staging. Defaults to the public API. */
   baseUrl?: string;
-  /** Total attempts for retryable failures. Default 3 (two retries). */
+  /** The most times one call is sent, the first included. Default 4. `1` turns repeats off. */
   maxRetries?: number;
-  /** Per-request timeout in ms. Default 30_000. */
+  /** The time limit of one try, in ms. Default 30_000. The first try of a read gets at most 5_000. */
   timeoutMs?: number;
+  /**
+   * The time limit of the whole call, with every try and wait, in ms. Default
+   * 60_000, or `timeoutMs` when that is longer. Only the wait a 429 asks for
+   * may go past the default; a limit you set is never passed.
+   */
+  totalTimeoutMs?: number;
   /** Injectable for tests and for runtimes with a non-global fetch. */
   fetch?: typeof globalThis.fetch;
 }
@@ -45,17 +62,9 @@ export interface RequestOptions {
 }
 
 const DEFAULT_BASE_URL = 'https://api.seatlayer.io';
-const DEFAULT_MAX_RETRIES = 3;
+const DEFAULT_MAX_RETRIES = 5;
 const DEFAULT_TIMEOUT_MS = 30_000;
-
-/**
- * The longest `Retry-After` the client sleeps through on its own, in seconds.
- * A rate-limit window rolls over within a minute. A longer wait goes back to
- * the caller as the error, which carries the number, instead of blocking a
- * request handler for it.
- */
-const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
-const MAX_UNAVAILABLE_WAIT_SECONDS = 10;
+const DEFAULT_TOTAL_TIMEOUT_MS = 60_000;
 
 /** The API's own charset for Idempotency-Key: ^[A-Za-z0-9._:-]{1,128}$ */
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -66,32 +75,6 @@ export function assertValidIdempotencyKey(key: string): void {
       `Invalid Idempotency-Key ${JSON.stringify(key)}: allowed characters are A-Z a-z 0-9 . _ : - and the length must be 1-128.`,
     );
   }
-}
-
-/**
- * Retry only what is safe to retry.
- *
- * 429 and 5xx are transient by definition. A 4xx is the API telling you the
- * request itself is wrong — retrying it just burns rate-limit budget and delays
- * the error the caller needs to see.
- */
-function isRetryableStatus(status: number): boolean {
-  return status === 429 || status === 408 || (status >= 500 && status < 600);
-}
-
-/** Exponential with full jitter, so a fleet that failed at once does not retry in lockstep. */
-function jitterMs(attempt: number): number {
-  return Math.random() * Math.min(8_000, 250 * 2 ** attempt);
-}
-
-/**
- * How long to wait before the next attempt, or `null` when the server asked for
- * more than the client waits: an earlier attempt could not succeed.
- */
-function retryDelayMs(status: number, attempt: number, retryAfterSeconds: number | null): number | null {
-  if (retryAfterSeconds === null) return status === 429 ? 1_000 : jitterMs(attempt);
-  const longest = status === 429 ? MAX_RATE_LIMIT_WAIT_SECONDS : MAX_UNAVAILABLE_WAIT_SECONDS;
-  return retryAfterSeconds <= longest ? retryAfterSeconds * 1000 : null;
 }
 
 /** Seconds the server asked for, or `null` when it did not say. */
@@ -123,12 +106,14 @@ function connectionFailure(
   path: string,
   options: RequestOptions,
   cause: unknown,
+  idempotencyKey: string | null,
 ): SeatLayerConnectionError {
   // A caller-initiated abort is a decision, not a failure to retry.
   if (options.signal?.aborted) throw cause;
   return new SeatLayerConnectionError(
     `Request to ${method} ${path} failed: ${(cause as Error)?.message ?? 'unknown error'}`,
     cause,
+    idempotencyKey,
   );
 }
 
@@ -159,7 +144,12 @@ export class HttpClient {
   #secretKey: string;
   #maxRetries: number;
   #timeoutMs: number;
+  #totalTimeoutMs: number;
+  /** A rate-limit wait adds to the default total time limit, never to one the caller chose. */
+  #waitsOutRateLimits: boolean;
   #fetch: typeof globalThis.fetch;
+  /** Only for the global `fetch`: a caller's own one has its own connections. */
+  #connections: Connections | undefined;
 
   constructor(options: ClientOptions) {
     if (!options.secretKey) {
@@ -180,7 +170,10 @@ export class HttpClient {
     this.baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, '');
     this.#maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.#totalTimeoutMs = options.totalTimeoutMs ?? Math.max(DEFAULT_TOTAL_TIMEOUT_MS, this.#timeoutMs);
+    this.#waitsOutRateLimits = options.totalTimeoutMs === undefined;
     this.#fetch = options.fetch ?? globalThis.fetch;
+    this.#connections = options.fetch ? undefined : new Connections();
     this.mode = options.secretKey.startsWith('sk_test_')
       ? 'test'
       : options.secretKey.startsWith('sk_live_')
@@ -189,38 +182,48 @@ export class HttpClient {
   }
 
   async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-    return this.#request<T>(method, path, options, false);
+    const isRead = /^(get|head)$/i.test(method);
+    return (await this.#request<T>(method, path, options, isRead ? 'read' : 'once')).result;
   }
 
   /** Internal typed-operation path for mutations backed by exact HTTP replay. */
   postWithHeaderReplay<T>(path: string, options: RequestOptions = {}): Promise<T> {
-    return this.#request<T>('POST', path, options, true);
+    return this.mutationWithHeaderReplay<T>('POST', path, options);
   }
 
   /** Internal typed-operation path for any mutation backed by exact header replay. */
-  mutationWithHeaderReplay<T>(
+  async mutationWithHeaderReplay<T>(
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     options: RequestOptions = {},
   ): Promise<T> {
-    return this.#request<T>(method, path, options, true);
+    return (await this.#request<T>(method, path, options, 'replay')).result;
+  }
+
+  /**
+   * Internal typed-operation path for a mutation whose body names what it does,
+   * so the API does it once however often it arrives. `repeated` says that it
+   * was sent more than once: the answer may then be about the earlier try.
+   */
+  postSafeToRepeat<T>(path: string, options: RequestOptions = {}): Promise<{ result: T; repeated: boolean }> {
+    return this.#request<T>('POST', path, options, 'safe');
   }
 
   /**
    * Internal read for text downloads such as CSV exports. The success body is
    * returned as-is instead of being parsed as JSON; errors still map as usual.
    */
-  getText(path: string, options: RequestOptions = {}): Promise<string> {
-    return this.#request<string>('GET', path, options, false, 'text');
+  async getText(path: string, options: RequestOptions = {}): Promise<string> {
+    return (await this.#request<string>('GET', path, options, 'read', 'text')).result;
   }
 
   async #request<T>(
     method: string,
     path: string,
     options: RequestOptions,
-    headerReplay: boolean,
+    repeat: Repeat,
     responseType: 'json' | 'text' = 'json',
-  ): Promise<T> {
+  ): Promise<{ result: T; repeated: boolean }> {
     method = method.toUpperCase();
     if (options.body !== undefined && options.rawBody !== undefined) {
       throw new TypeError('RequestOptions body and rawBody are mutually exclusive.');
@@ -240,90 +243,120 @@ export class HttpClient {
       headers['Content-Type'] = options.contentType ?? 'application/octet-stream';
     }
 
-    const isRead = method === 'GET' || method === 'HEAD';
-    if (headerReplay || (!isRead && options.idempotencyKey !== undefined)) {
-      const key = options.idempotencyKey ?? crypto.randomUUID();
-      assertValidIdempotencyKey(key);
-      // Generated once before the loop, so every safe retry reuses one key.
-      headers['Idempotency-Key'] = key;
+    let idempotencyKey: string | null = null;
+    if (repeat === 'replay' || (repeat !== 'read' && options.idempotencyKey !== undefined)) {
+      idempotencyKey = options.idempotencyKey ?? crypto.randomUUID();
+      assertValidIdempotencyKey(idempotencyKey);
+      // Generated once before the loop, so every try carries one key.
+      headers['Idempotency-Key'] = idempotencyKey;
     }
+    const replayKey = repeat === 'replay' ? idempotencyKey : null;
+    const requestBody = options.body !== undefined ? JSON.stringify(options.body) : options.rawBody;
+    // A stream can be read once, so it cannot go out a second time.
+    const totalTries = requestBody instanceof ReadableStream ? 1 : Math.max(1, this.#maxRetries);
 
-    // Reads are safe by HTTP semantics. Mutations are single-attempt unless a
-    // typed resource opted into the server's exact header-replay contract.
-    const totalAttempts = isRead || headerReplay ? this.#maxRetries : 1;
-    let lastError: unknown;
-    for (let attempt = 0; attempt < totalAttempts; attempt++) {
-      const timeout = AbortSignal.timeout(this.#timeoutMs);
-      const signal = options.signal
-        ? AbortSignal.any([options.signal, timeout])
-        : timeout;
+    let deadline = Date.now() + this.#totalTimeoutMs;
+    /** Sleeps before the next try, or returns false when no time is left for one. */
+    const waitFor = async (ms: number, rateLimited = false): Promise<boolean> => {
+      if (rateLimited && this.#waitsOutRateLimits) deadline += ms;
+      else if (deadline - Date.now() - ms < SHORTEST_TRY_MS) return false;
+      await sleep(ms, options.signal);
+      return true;
+    };
+
+    let sent = 0;
+    // Tries that got no usable answer. An answer that the first try is still running is not one.
+    let failures = 0;
+    let stillRunning = 0;
+    let crashed: SeatLayerError | null = null;
+
+    for (;;) {
+      sent += 1;
+      const lastTry = failures >= totalTries - 1;
+      const limit = Math.min(
+        this.#timeoutMs,
+        Math.max(1, deadline - Date.now()),
+        // A long download is not cut short: it is being answered.
+        repeat === 'read' && sent === 1 && !lastTry && responseType === 'json'
+          ? FIRST_READ_TIMEOUT_MS
+          : Infinity,
+      );
+      const timeout = AbortSignal.timeout(limit);
+      const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
       let response: Response;
+      let text = '';
       try {
         response = await this.#fetch(url, {
           method,
           headers,
           signal,
-          ...(options.body !== undefined
-            ? { body: JSON.stringify(options.body) }
-            : options.rawBody !== undefined
-              ? { body: options.rawBody }
-              : {}),
+          ...this.#connections?.init,
+          ...(requestBody !== undefined ? { body: requestBody } : {}),
         });
+        if (response.ok) options.onResponse?.(response);
+        if (response.status !== 204) {
+          text = await response.text().catch((cause: unknown) => {
+            // A success cut off half-way is the same fault as no answer at all. A cut
+            // error body still has its status, so that one maps to its typed error below.
+            if (response.ok || options.signal?.aborted) throw cause;
+            return '';
+          });
+        }
       } catch (cause) {
-        lastError = connectionFailure(method, path, options, cause);
-        if (attempt === totalAttempts - 1) throw lastError;
-        await sleep(jitterMs(attempt), options.signal);
+        if (timeout.aborted) this.#connections?.renew();
+        const failure = connectionFailure(method, path, options, cause, replayKey);
+        failures += 1;
+        const again = repeat !== 'once' || neverSent(cause);
+        if (lastTry || !again || !(await waitFor(backoffMs(failures)))) throw failure;
         continue;
       }
 
-      if (response.ok) options.onResponse?.(response);
-      let text = '';
-      try {
-        if (response.status !== 204) text = await response.text();
-      } catch (cause) {
-        // A success cut off half-way is the same fault as no answer at all. A cut
-        // error body still has its status, so that one maps to its typed error below.
-        if (response.ok || options.signal?.aborted) {
-          lastError = connectionFailure(method, path, options, cause);
-          if (attempt === totalAttempts - 1) throw lastError;
-          await sleep(jitterMs(attempt), options.signal);
-          continue;
-        }
-      }
-
       if (response.ok) {
-        if (responseType === 'text') return text as T;
-        if (!text) return undefined as T;
+        const repeated = sent > 1;
+        if (responseType === 'text') return { result: text as T, repeated };
+        if (!text) return { result: undefined as T, repeated };
         try {
-          return JSON.parse(text) as T;
+          return { result: JSON.parse(text) as T, repeated };
         } catch (cause) {
           throw new SeatLayerConnectionError(
             `${method} ${path} answered ${response.status} with a body that is not JSON.`,
             cause,
+            replayKey,
           );
         }
       }
 
       const body = parseErrorBody(text);
       const retryAfter = parseRetryAfter(response, body);
+      const error = errorFromResponse(
+        response.status, body, response.headers.get('x-request-id'), retryAfter ?? 1, replayKey,
+      );
+      const fail = (reason: SeatLayerError): never => {
+        options.onResponse?.(response);
+        throw reason;
+      };
 
-      if (isRetryableStatus(response.status) && attempt < totalAttempts - 1) {
-        const delay = retryDelayMs(response.status, attempt, retryAfter);
-        if (delay !== null) {
-          await sleep(delay, options.signal);
-          continue;
-        }
+      if (repeat === 'replay' && error.status === 409 && error.code === 'idempotency_in_progress') {
+        // An earlier try is still running, and its answer will be this call's
+        // answer. After a 500 nothing is running any more: the 500 is the news.
+        if (crashed) return fail(crashed);
+        stillRunning += 1;
+        const wait = answerWaitMs(409, Math.min(stillRunning, 4), retryAfter);
+        if (wait === null || !(await waitFor(wait))) return fail(error);
+        continue;
       }
 
-      options.onResponse?.(response);
-      throw errorFromResponse(
-        response.status, body, response.headers.get('x-request-id'), retryAfter ?? 1,
-      );
+      failures += 1;
+      if (error.status === 500) crashed = error;
+      const again = isRetryableStatus(error.status)
+        // A refused call did nothing. After any other failure a call that could happen twice is not repeated.
+        && (repeat !== 'once' || error.status === 429)
+        // The API knows when even the same key must not be sent again.
+        && !(repeat === 'replay' && body.retryable === false);
+      const wait = again && !lastTry ? answerWaitMs(error.status, failures, retryAfter) : null;
+      if (wait === null || !(await waitFor(wait, error.status === 429))) return fail(error);
     }
-
-    // Only reachable if maxRetries is 0.
-    throw lastError ?? new SeatLayerConnectionError('Request failed with no attempts made.', null);
   }
 
   get<T>(path: string, options?: RequestOptions): Promise<T> {

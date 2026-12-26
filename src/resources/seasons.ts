@@ -1825,7 +1825,7 @@ export class Seasons {
 
   /**
    * Make a new renewal link for one holder; the old link stops working. The
-   * URL is shown once and the call is never retried, so a lost response means
+   * URL is shown once and the call is sent once, so a lost response means
    * rotating again.
    */
   rotateSeasonRenewalOfferLink(seasonKey: string, offerId: string): Promise<{ url: string; [key: string]: unknown }> {

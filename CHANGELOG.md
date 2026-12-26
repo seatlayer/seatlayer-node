@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.13.0 (unreleased)
+
+- Stronger when the API is slow or away for a moment. A call is sent up to five times (was three),
+  about 0.5, 1, 2 and 4 seconds apart (was 0.1 and 0.2), so an outage of a few seconds no longer
+  reaches your code.
+- The first try of a read gets 5 seconds, then a second one goes out.
+- A kept connection that dies without a word no longer blocks every later call on Node 26, whose
+  `fetch` speaks HTTP/2: after a try without an answer the next one opens a new connection.
+- `inventory.hold`, `inventory.holdBestAvailable`, `inventory.book`, `inventory.boxOfficeBook` and
+  `inventory.release` are sent again after a lost answer or a 5xx. A hold carries a key of its own and
+  a booking its `bookingRef`, so nothing is held or booked twice.
+- Every other change is sent again when it never reached the API, and after a 429.
+- A refund, or another change with an `Idempotency-Key`, whose first try is still running now waits
+  for that answer instead of throwing `idempotency_in_progress`. An answer that says
+  `retryable: false` is no longer sent again.
+- New: the client option `totalTimeoutMs`, the time limit of the whole call. Default 60 seconds.
+- New: `idempotencyKey` on `SeatLayerError` and `SeatLayerConnectionError`, to finish a failed change
+  later with the same key.
+- New: `alreadyBooked` on a booking's answer names the seats an earlier call with the same
+  `bookingRef` had booked.
+
 ## 0.12.0 (2026-12-25)
 
 - New: `inventory.holdBestAvailable`, `inventory.bookBestAvailable` and
