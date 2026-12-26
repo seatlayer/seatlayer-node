@@ -171,7 +171,7 @@ email or re-scan tickets your platform issued.
 
 ## Season tickets (Fixed Renewable Seasons)
 
-`seatlayer.seasons` has all 92 season operations: create a season from its dates
+`seatlayer.seasons` has all 94 season operations: create a season from its dates
 and Plans, sell one seat across every date with the browser `SeasonPicker`, import
 last season's holders, offer and take renewals with your checkout or SeatLayer's,
 move or cancel a date for every holder at once, set season seats aside, and read
@@ -600,7 +600,7 @@ total you set yourself is never passed.
 | Call | After a lost answer or a 5xx |
 | --- | --- |
 | Reads | Sent again |
-| The 50 changes with exact header replay (below), refunds among them | Sent again with the same `Idempotency-Key`. While the first try is still running, the SDK waits for its answer |
+| The 51 changes with exact header replay (below), refunds among them | Sent again with the same `Idempotency-Key`. While the first try is still running, the SDK waits for its answer |
 | `inventory.hold`, `inventory.holdBestAvailable` | Sent again with a key made for that call, so you get the hold the first try made. `hold` with `replaceHoldId` is sent once |
 | `inventory.book`, `inventory.boxOfficeBook` | Sent again: one `bookingRef` books each seat once |
 | `seasons.bookSeasonHold`, `performanceGroups.bookPerformanceGroupHold`, `seasons.commitSeasonRenewalOffer`, `seasons.cancelSeasonBooking` | Sent again: your action id names the booking, the renewal or the cancel, so it is made once |
@@ -612,25 +612,26 @@ refused) and after a 429, because the API did nothing in both cases.
 
 **When every try fails.** You get the last failure: a `SeatLayerError` with the API's `status` and
 `code`, or a `SeatLayerConnectionError` when there was no usable answer. After a
-`SeatLayerConnectionError` or a 5xx the change may still have been made. For the 50 changes the
+`SeatLayerConnectionError` or a 5xx the change may still have been made. For the 51 changes the
 error has `idempotencyKey`: send the same call with `{ idempotencyKey: error.idempotencyKey }` to
 finish it. For a booking send the same `bookingRef` again, and for a season or run booking the same
 action id too. For any other change, read the state first.
 
-**Exact header replay.** Fifty mutations use it: `charts.create`, `charts.copy`, `templates.instantiateTemplate`,
-`events.create`, `workspaces.create`, `performanceGroups.createPerformanceGroup`; 29 Season
+**Exact header replay.** Fifty-one mutations use it: `charts.create`, `charts.copy`, `templates.instantiateTemplate`,
+`events.create`, `workspaces.create`, `performanceGroups.createPerformanceGroup`; 30 Season
 operations (`createSeason`, `updateSeason`, `deleteSeason`, `publishSeason`, `createSeasonPlan`,
 `updateSeasonPlan`, `deleteSeasonPlan`, `duplicateSeasonToLive`, `createSeasonHolderImport`,
 `createSeasonHolderImportFromSeason`, `createSeasonRenewalOffers`, `createSeasonAmendment`,
 `createSeasonPerformances`, `attachSeasonPerformances`, `deleteSeasonPerformance`,
 `markSeasonPerformancePast`, `attachSeasonPlanPerformance`, `deleteSeasonPlanPerformance`,
-`replaceSeasonPackagePrices`, `replaceSeasonStandingAreas`, `createSeasonCheckoutTest`,
-`refundSeasonOrder`, `cancelSeasonOrder`, `cancelSeasonOrderDate`, `refundSeasonPerformance`,
-`releaseSeasonLapsedOffers`, `createSeasonRenewalCheckout`, `setAsideSeasonBlock`, and
-`releaseSeasonBlock`); `holders.updateHolder`, `holders.createHolderTransfer`,
-`holders.createHolderReturn`, and `holders.createHolderRenewalCheckout`; `orders.refundEventOrder`
-and `orders.cancelEventOrder`; `eventSeries.createEventSeries`, `eventSeries.addEventSeriesDates`,
-and `eventSeries.updateEventSeries`; `events.copy`; and `guests.addEventGuests`,
+`replaceSeasonPackagePrices`, `replaceSeasonStandingAreas`, `replaceSeasonTables`,
+`createSeasonCheckoutTest`, `refundSeasonOrder`, `cancelSeasonOrder`, `cancelSeasonOrderDate`,
+`refundSeasonPerformance`, `releaseSeasonLapsedOffers`, `createSeasonRenewalCheckout`,
+`setAsideSeasonBlock`, and `releaseSeasonBlock`); `holders.updateHolder`,
+`holders.createHolderTransfer`, `holders.createHolderReturn`, and
+`holders.createHolderRenewalCheckout`; `orders.refundEventOrder` and `orders.cancelEventOrder`;
+`eventSeries.createEventSeries`, `eventSeries.addEventSeriesDates`, and
+`eventSeries.updateEventSeries`; `events.copy`; and `guests.addEventGuests`,
 `guests.importEventGuests`, `guests.sendEventGuestLinks`, `guests.remindEventGuests`, and
 `guests.giveEventGuestsToPartner`. The SDK generates one `Idempotency-Key` and reuses it for every
 attempt.
@@ -678,7 +679,7 @@ string.
 | `webhooks` | `list` `create` `update` `delete` `listDeliveries` `sendTest` `rotateSecret` `replayDelivery` |
 | `workspaces` | `list` `create` `retrieve` `update` |
 | `performanceGroups` | `listPerformanceGroups` `createPerformanceGroup` `retrievePerformanceGroup` `deletePerformanceGroup` `activatePerformanceGroup` `closePerformanceGroup` `retrievePerformanceGroupLifecycle` `createPerformanceGroupBuyerAccessSession` `listPerformanceGroupBuyerAccessSessions` `revokePerformanceGroupBuyerAccessSession` `retrievePerformanceGroupHold` `bookPerformanceGroupHold` `retrievePerformanceGroupBooking` `updatePerformanceGroup` |
-| `seasons` | 92 organizer operations for catalogue and Plan lifecycle, performances and package prices (with price types), standing areas, sales windows, buyer access and booking, checkout tests, holder imports and the holder list, season orders, renewals and hosted renewal links, renewal quotes and checkouts, occurrence amendments (postpone, cancel) and inventory returns, bulk refunds of a cancelled date and the release of lapsed renewal offers with the jobs that run them, sales and seat reports, CSV exports, audit, outbox, and support export, plus polling helpers |
+| `seasons` | 94 organizer operations for catalogue and Plan lifecycle, performances and package prices (with price types), standing areas, whole tables, sales windows, buyer access and booking, checkout tests, holder imports and the holder list, season orders, renewals and hosted renewal links, renewal quotes and checkouts, occurrence amendments (postpone, cancel) and inventory returns, bulk refunds of a cancelled date and the release of lapsed renewal offers with the jobs that run them, sales and seat reports, CSV exports, audit, outbox, and support export, plus polling helpers |
 
 The client itself has `retrieveMe()`, which checks the key and reads what it belongs to, and
 `ready()`.
@@ -735,7 +736,7 @@ Stripe, PayPal and Square, straight into your own account.
 
 ### How do I sell season tickets and renewals through an API?
 
-The season API is in this SDK: `seatlayer.seasons` has all 92 season operations. You create a season
+The season API is in this SDK: `seatlayer.seasons` has all 94 season operations. You create a season
 from its dates with `createSeason`, the buyer chooses one seat in the browser `SeasonPicker` and the
 season hold takes it on every date at once, and your server books it with `bookSeasonHold`; for the
 next season, `createSeasonRenewalOffers` offers each holder the same seat. `setAsideSeasonBlock`

@@ -266,6 +266,8 @@ export interface SeasonHolderImportRow {
   priorPlanActivationId: string;
   priorContractRef: string;
   labels: string[];
+  /** The number of guests of each table among `labels`, by label. Needed for a table sold for a number of guests. */
+  guests?: Record<string, number> | null;
   existingBookingRef?: string | null;
   /** Where the holder's renewal emails go. */
   holderEmail?: string | null;
@@ -297,6 +299,8 @@ export interface SeasonRenewalOffer {
   holderRef: string;
   successorPlanActivationId: string;
   labels: string[];
+  /** How many guests each whole table among `labels` is for, by label. */
+  guests?: Record<string, number>;
   state: 'offered' | 'intent_received' | 'committing' | 'renewed'
     | 'declined' | 'lapsed' | 'released' | 'partial_terminal';
   deadlineAt: number;
@@ -344,6 +348,8 @@ export interface SeasonRenewalQuote {
   /** One line per seat, for the whole package. */
   lines: Array<{
     label: string; category: string | null; priceTypeKey: string; amountMinor: number;
+    /** For a whole table: how many guests it is renewed for. */
+    guests?: number;
     [key: string]: unknown;
   }>;
   performances: Array<{ eventKey: string; name: string; startsAt: number | null; [key: string]: unknown }>;
@@ -665,6 +671,29 @@ export interface SeasonStandingAreaInput {
   maxPlaces?: number | null;
 }
 
+/** A category with tables that one party takes whole. */
+export interface SeasonTableCategory {
+  /** The tables' category: its package price is the price of one guest. */
+  categoryKey: string;
+  label: string;
+  /** How many tables the category has. */
+  tables: number;
+  minGuests: number;
+  maxGuests: number;
+  /** True when every table sells for all its chairs; false when some sell for a number of guests. */
+  whole: boolean;
+  inSeason: boolean;
+  [key: string]: unknown;
+}
+
+export interface SeasonTableList {
+  seasonKey: string;
+  tables: SeasonTableCategory[];
+  /** True once the season's seats are set aside: the choice cannot change after that. */
+  locked: boolean;
+  [key: string]: unknown;
+}
+
 export interface SeasonPackagePrices {
   planKey: string;
   currency: string;
@@ -961,6 +990,8 @@ export interface SeasonHolder {
   holderEmail: string | null;
   holderRef: string | null;
   labels: string[];
+  /** How many guests each whole table among `labels` is for, by label. */
+  guests?: Record<string, number>;
   packageName: string | null;
   packageId: string | null;
   dates: Array<{ eventKey: string; state: 'active' | 'cancelled' | 'problem'; [key: string]: unknown }>;
@@ -1709,6 +1740,27 @@ export class Seasons {
     return this.#http.mutationWithHeaderReplay(
       'PUT',
       `/v1/seasons/${pathPart(seasonKey)}/standing-areas`,
+      { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
+    );
+  }
+
+  /** List the floor plan's whole tables by category and which of them the Season sells. */
+  listSeasonTables(seasonKey: string): Promise<SeasonTableList> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/tables`);
+  }
+
+  /**
+   * Choose the categories whose whole tables a Season sells. An empty list keeps
+   * every whole table for single tickets. Retried safely with one Idempotency-Key.
+   */
+  replaceSeasonTables(
+    seasonKey: string,
+    params: { categoryKeys: string[] },
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<SeasonTableList> {
+    return this.#http.mutationWithHeaderReplay(
+      'PUT',
+      `/v1/seasons/${pathPart(seasonKey)}/tables`,
       { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
     );
   }

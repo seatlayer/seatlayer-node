@@ -182,6 +182,8 @@ export {
   type SeasonStandingArea,
   type SeasonStandingAreaInput,
   type SeasonStandingAreaList,
+  type SeasonTableCategory,
+  type SeasonTableList,
   type SeasonPriceTypeKey,
   type SeasonPackagePrices,
   type SeasonPackageResult,

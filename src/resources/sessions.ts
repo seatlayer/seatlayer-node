@@ -75,6 +75,8 @@ export class Sessions {
    */
   createDesignerSession(params: DesignerWorkspace & DesignerChart & {
     allowedOrigin: string;
+    /** Who the session is for, by your own id, never a name or an email address. Copilot shows only with it. */
+    person?: { externalRef: string };
     authority?: 'read-only' | 'edit' | 'publish';
     canPublish?: boolean;
     mode?: 'normal' | 'safe';

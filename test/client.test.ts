@@ -534,7 +534,7 @@ describe('sessions', () => {
     const { sdk, call } = client([{ status: 201, body: { session: { token: 'dse_once' } } }]);
     const request = {
       workspace: { externalRef: 'club_42', name: 'City Rovers' }, chart: { externalRef: 'main-ground' },
-      allowedOrigin: 'https://designer.example',
+      allowedOrigin: 'https://designer.example', person: { externalRef: 'user_42' },
     };
 
     await sdk.sessions.createDesignerSession(request);
