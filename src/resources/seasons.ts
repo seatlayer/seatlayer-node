@@ -1,5 +1,6 @@
 import type { HttpClient, RequestOptions } from '../http.js';
 import type { EventHostingRegion } from '../types.js';
+import type { AccessLink, AccessLinkReveal } from './channels.js';
 import type { CancelOrderParams, RefundOrderParams, ResendOrderTicketsParams } from './orders.js';
 
 export type SeasonStructureState = 'draft' | 'active' | 'closing' | 'closed' | 'archived';
@@ -210,6 +211,8 @@ export interface SeasonBuyerAccessSession {
   expiresAt: number; includePublic: boolean; maxQuantity: number | null; buyerRef: string | null;
   planActivationId: string; state: 'active' | 'revoked'; createdAt: number; revokedAt: number | null;
   purpose: 'sale' | 'rehearsal';
+  /** The Season channels these seats may come from. */
+  channelIds?: string[];
 }
 
 export interface SeasonBuyerAccessReveal extends SeasonBuyerAccessSession {
@@ -691,6 +694,68 @@ export interface SeasonTableList {
   tables: SeasonTableCategory[];
   /** True once the season's seats are set aside: the choice cannot change after that. */
   locked: boolean;
+  [key: string]: unknown;
+}
+
+/** Who sells a Season channel's seats: a private link, your staff, your own server, or nobody for now. */
+export type SeasonChannelAccessIntent = 'hosted_link' | 'internal' | 'server' | 'none';
+
+/** A Season channel: the same seats kept on every date for one group of buyers. */
+export interface SeasonChannel {
+  id: string;
+  name: string;
+  accessIntent: SeasonChannelAccessIntent;
+  state: 'active' | 'archived';
+  /** When its free seats go back to Public sale by themselves, in epoch milliseconds. */
+  releaseAt: number | null;
+  /** When its seats last went back, in epoch milliseconds. */
+  releasedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  [key: string]: unknown;
+}
+
+export interface SeasonChannelList {
+  seasonKey: string;
+  /** Every channel, the ended ones too. */
+  channels: Array<SeasonChannel & {
+    /** Each seat counts once, however many dates the Season has. Null when a date did not answer. */
+    counts: { kept: number; sold: number; inCart: number; free: number } | null;
+    /** Private links a buyer could still open. */
+    liveLinks: number;
+    /** What its buyers paid, after refunds. Null when your own checkout takes the money. */
+    paid: Array<{ currency: string; amountMinor: number }> | null;
+  }>;
+  /** Dates still on sale. */
+  dates: number;
+  /** Event keys of dates that have not taken the last change yet. SeatLayer tries them again. */
+  pendingDates: string[];
+  [key: string]: unknown;
+}
+
+/** A seat that stayed where it was, and the dates that refused it. */
+export interface SeasonChannelRefusal {
+  label: string;
+  reason: 'missing' | 'sold' | 'in_cart' | 'off_sale' | 'other_channel' | 'kept_for_renewal' | 'not_in_season';
+  eventKeys: string[];
+  [key: string]: unknown;
+}
+
+export interface SeasonChannelAssignmentResult {
+  /** Seats now where you asked, on every date. */
+  assigned: number;
+  refused: SeasonChannelRefusal[];
+  dates: number;
+  pendingDates: string[];
+  [key: string]: unknown;
+}
+
+export interface SeasonChannelGiveBackResult {
+  channel: SeasonChannel;
+  /** Seats that went back. Null when a date did not answer: they still go back. */
+  returned: number | null;
+  dates: number;
+  pendingDates: string[];
   [key: string]: unknown;
 }
 
@@ -1338,7 +1403,12 @@ export class Seasons {
   }
 
   createSeasonBuyerAccessSession(seasonKey: string, params: {
-    allowedOrigin: string; includePublic: boolean; expiresInSeconds?: number;
+    allowedOrigin: string;
+    /** False only beside `channelIds`: the buyer then sees those channels' seats alone. */
+    includePublic: boolean;
+    /** Season channels this buyer may take seats from, up to 20. Each must have `accessIntent` `server`. */
+    channelIds?: string[];
+    expiresInSeconds?: number;
     maxQuantity?: number | null; buyerRef?: string | null;
     /** Picks the package when more than one is published. */
     planActivationId?: string;
@@ -1762,6 +1832,94 @@ export class Seasons {
       'PUT',
       `/v1/seasons/${pathPart(seasonKey)}/tables`,
       { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
+    );
+  }
+
+  /** List the Season's sales channels, with what each keeps, sold and earned. */
+  listSeasonChannels(seasonKey: string): Promise<SeasonChannelList> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/channels`);
+  }
+
+  /** Create a Season sales channel. Retried safely with one Idempotency-Key. */
+  createSeasonChannel(
+    seasonKey: string,
+    params: { name: string; accessIntent?: SeasonChannelAccessIntent; releaseAt?: number | null },
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<{ channel: SeasonChannel }> {
+    return this.#http.postWithHeaderReplay(`/v1/seasons/${pathPart(seasonKey)}/channels`, {
+      body: params, idempotencyKey: options.idempotencyKey, signal: options.signal,
+    });
+  }
+
+  /** Change a Season channel. `releaseAt: null` keeps its seats until you give them back. */
+  updateSeasonChannel(seasonKey: string, channelId: string, params: {
+    name?: string; accessIntent?: SeasonChannelAccessIntent; releaseAt?: number | null;
+  }): Promise<{ channel: SeasonChannel }> {
+    return this.#http.patch(`/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}`, {
+      body: params,
+    });
+  }
+
+  /** List the seat labels of each channel. Seats on Public sale are not in it. */
+  listSeasonChannelSeats(seasonKey: string): Promise<{
+    seasonKey: string; seats: Record<string, string[]>;
+  }> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/channels/seats`);
+  }
+
+  /**
+   * Give seats to a channel on every date, up to 5,000 a call, or back to Public sale with
+   * `channelId: null`. `refused` names each seat that stayed where it was.
+   */
+  updateSeasonChannelAssignments(
+    seasonKey: string,
+    params: { channelId: string | null; labels: string[] },
+  ): Promise<SeasonChannelAssignmentResult> {
+    return this.#http.post(`/v1/seasons/${pathPart(seasonKey)}/channels/assignments`, { body: params });
+  }
+
+  /** Give a channel's free seats back to Public sale on every date now. The channel stays. */
+  giveBackSeasonChannelSeats(seasonKey: string, channelId: string): Promise<SeasonChannelGiveBackResult> {
+    return this.#http.post(`/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}/give-back`);
+  }
+
+  /** End a channel: its private links stop at once and its free seats go back to Public sale. */
+  archiveSeasonChannel(seasonKey: string, channelId: string): Promise<SeasonChannelGiveBackResult> {
+    return this.#http.post(`/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}/archive`);
+  }
+
+  /** Create a private link that sells the channel's seats. The `url` appears once: persist it immediately. */
+  createSeasonAccessLink(seasonKey: string, channelId: string, params: {
+    /** A name only you see. */
+    label?: string | null;
+    /** True lets its buyers take Public sale seats too. */
+    includePublic?: boolean;
+    /** When it stops opening, in epoch milliseconds. */
+    expiresAt?: number;
+    maxRedemptions?: number;
+    /** The most season tickets for one buyer. */
+    maxQuantity?: number;
+    sessionTtlSeconds?: number;
+    reason?: string;
+  } = {}): Promise<AccessLinkReveal> {
+    return this.#http.post(
+      `/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}/access-links`,
+      { body: params },
+    );
+  }
+
+  /** List a channel's private links. Never the address itself. */
+  listSeasonAccessLinks(seasonKey: string, channelId: string): Promise<{ links: AccessLink[] }> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}/access-links`);
+  }
+
+  /** Turn a private link off. `endActiveSessions` also ends the visits of buyers who opened it before. */
+  revokeSeasonAccessLink(
+    seasonKey: string, channelId: string, linkId: string, options: { endActiveSessions?: boolean } = {},
+  ): Promise<{ link: AccessLink }> {
+    return this.#http.delete(
+      `/v1/seasons/${pathPart(seasonKey)}/channels/${pathPart(channelId)}/access-links/${pathPart(linkId)}`,
+      { query: { endActiveSessions: options.endActiveSessions ? 1 : undefined } },
     );
   }
 

@@ -226,6 +226,7 @@ describe('Options added to existing calls in 0.11.0', () => {
           purpose: 'rehearsal',
           buyerEmail: 'sarah@example.com',
           buyerName: null,
+          channelIds: ['chn_1'],
         }),
         method: 'POST', path: '/v1/seasons/se_1/buyer-access-sessions',
         body: {
@@ -235,6 +236,7 @@ describe('Options added to existing calls in 0.11.0', () => {
           purpose: 'rehearsal',
           buyerEmail: 'sarah@example.com',
           buyerName: null,
+          channelIds: ['chn_1'],
         },
       },
       {

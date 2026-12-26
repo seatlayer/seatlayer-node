@@ -588,6 +588,62 @@ describe('Season organizer resource', () => {
         body: { categoryKeys: ['club_tables'] }, idempotencyKey: 'tables-1',
       },
       {
+        name: 'listSeasonChannels',
+        run: (sdk) => sdk.seasons.listSeasonChannels('sea_a/b'),
+        method: 'GET', path: '/v1/seasons/sea_a%2Fb/channels',
+      },
+      {
+        name: 'createSeasonChannel',
+        run: (sdk) => sdk.seasons.createSeasonChannel('sea_a/b', { name: 'Members', accessIntent: 'hosted_link', releaseAt: 1812960000000 }, {
+          idempotencyKey: 'channel-1',
+        }),
+        method: 'POST', path: '/v1/seasons/sea_a%2Fb/channels',
+        body: { name: 'Members', accessIntent: 'hosted_link', releaseAt: 1812960000000 }, idempotencyKey: 'channel-1',
+      },
+      {
+        name: 'updateSeasonChannel',
+        run: (sdk) => sdk.seasons.updateSeasonChannel('sea_a/b', 'chn/1', { releaseAt: null }),
+        method: 'PATCH', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1',
+        body: { releaseAt: null },
+      },
+      {
+        name: 'listSeasonChannelSeats',
+        run: (sdk) => sdk.seasons.listSeasonChannelSeats('sea_a/b'),
+        method: 'GET', path: '/v1/seasons/sea_a%2Fb/channels/seats',
+      },
+      {
+        name: 'updateSeasonChannelAssignments',
+        run: (sdk) => sdk.seasons.updateSeasonChannelAssignments('sea_a/b', { channelId: null, labels: ['F-1', 'F-2'] }),
+        method: 'POST', path: '/v1/seasons/sea_a%2Fb/channels/assignments',
+        body: { channelId: null, labels: ['F-1', 'F-2'] },
+      },
+      {
+        name: 'giveBackSeasonChannelSeats',
+        run: (sdk) => sdk.seasons.giveBackSeasonChannelSeats('sea_a/b', 'chn/1'),
+        method: 'POST', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1/give-back',
+      },
+      {
+        name: 'archiveSeasonChannel',
+        run: (sdk) => sdk.seasons.archiveSeasonChannel('sea_a/b', 'chn/1'),
+        method: 'POST', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1/archive',
+      },
+      {
+        name: 'createSeasonAccessLink',
+        run: (sdk) => sdk.seasons.createSeasonAccessLink('sea_a/b', 'chn/1', { label: 'Newsletter', maxQuantity: 4 }),
+        method: 'POST', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1/access-links',
+        body: { label: 'Newsletter', maxQuantity: 4 },
+      },
+      {
+        name: 'listSeasonAccessLinks',
+        run: (sdk) => sdk.seasons.listSeasonAccessLinks('sea_a/b', 'chn/1'),
+        method: 'GET', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1/access-links',
+      },
+      {
+        name: 'revokeSeasonAccessLink',
+        run: (sdk) => sdk.seasons.revokeSeasonAccessLink('sea_a/b', 'chn/1', 'lnk/1', { endActiveSessions: true }),
+        method: 'DELETE', path: '/v1/seasons/sea_a%2Fb/channels/chn%2F1/access-links/lnk%2F1?endActiveSessions=1',
+      },
+      {
         name: 'listSeasonPrices',
         run: (sdk) => sdk.seasons.listSeasonPrices('sea_a/b'),
         method: 'GET', path: '/v1/seasons/sea_a%2Fb/prices',
@@ -1292,7 +1348,7 @@ describe('Season organizer resource', () => {
     expect((error as SeatLayerValidationError).body.maxRows).toBe(43);
   });
 
-  it('exposes exactly 94 season operations, plus the polling helpers and the import alias', () => {
+  it('exposes exactly 104 season operations, plus the polling helpers and the import alias', () => {
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stubFetch([]).fetch });
     const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(sdk.seasons))
       .filter((name) => name !== 'constructor');
@@ -1300,7 +1356,7 @@ describe('Season organizer resource', () => {
     expect(helpers.sort()).toEqual([
       'importSeasonHolders', 'waitForSeasonBooking', 'waitForSeasonLifecycle', 'waitForSeasonRenewal',
     ]);
-    expect(methods.length - helpers.length).toBe(94);
+    expect(methods.length - helpers.length).toBe(104);
   });
 
   it('types CSV exports as text and the 204 plan delete as void', () => {
