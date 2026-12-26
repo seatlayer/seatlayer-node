@@ -1308,6 +1308,10 @@ export class Seasons {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/holds/${pathPart(operationId)}`);
   }
 
+  /**
+   * Book a held season seat after your payment. `bookActionId` names the
+   * booking, so the SDK sends it again after a lost answer: it is made once.
+   */
   bookSeasonHold(seasonKey: string, operationId: string, params: {
     bookActionId: string; bookingRef: string;
   }): Promise<SeasonBookingResult> {
@@ -1318,6 +1322,7 @@ export class Seasons {
     return this.#booking(`/v1/seasons/${pathPart(seasonKey)}/bookings/${pathPart(actionId)}`, undefined, 'GET');
   }
 
+  /** Cancel a season booking. `cancelActionId` names the cancel, so the SDK sends it again after a lost answer. */
   cancelSeasonBooking(seasonKey: string, actionId: string, params: {
     cancelActionId: string; bookingRef: string; planActivationId: string;
     rightDisposition: 'preserve' | 'release';
@@ -1401,11 +1406,15 @@ export class Seasons {
     );
   }
 
+  /**
+   * Renew after your own payment. `commitActionId` names the renewal, so the
+   * SDK sends it again after a lost answer: it is made once.
+   */
   commitSeasonRenewalOffer(seasonKey: string, offerId: string, params: {
     commitActionId: string; orderRef: string; bookingRef: string; planActivationId: string;
   }): Promise<SeasonRenewalResult> {
     return this.#renewal(
-      `/v1/seasons/${pathPart(seasonKey)}/renewal-offers/${pathPart(offerId)}/commit`, params,
+      `/v1/seasons/${pathPart(seasonKey)}/renewal-offers/${pathPart(offerId)}/commit`, params, 'POST', 'safe',
     );
   }
 
@@ -2086,6 +2095,7 @@ export class Seasons {
     return request.then((result) => ({ ...result, ...metadata }));
   }
 
+  /** Reads a booking, or sends one whose action id makes a repeat harmless. */
   #booking(
     path: string,
     body?: unknown,
@@ -2103,7 +2113,7 @@ export class Seasons {
     };
     const request = method === 'GET'
       ? this.#http.get<SeasonBookingResult>(path, { ...options, body: undefined })
-      : this.#http.post<SeasonBookingResult>(path, options);
+      : this.#http.postSafeToRepeat<SeasonBookingResult>(path, options).then(({ result }) => result);
     return request.then((result) => ({ ...result, ...metadata }));
   }
 
@@ -2111,6 +2121,7 @@ export class Seasons {
     path: string,
     body?: unknown,
     method: 'GET' | 'POST' = 'POST',
+    repeat: 'safe' | 'once' = 'once',
   ): Promise<SeasonRenewalResult> {
     let metadata: Pick<SeasonRenewalResult, 'location' | 'retryAfterSeconds'> = {};
     const options: RequestOptions = {
@@ -2124,7 +2135,9 @@ export class Seasons {
     };
     const request = method === 'GET'
       ? this.#http.get<SeasonRenewalResult>(path, { ...options, body: undefined })
-      : this.#http.post<SeasonRenewalResult>(path, options);
+      : repeat === 'safe'
+        ? this.#http.postSafeToRepeat<SeasonRenewalResult>(path, options).then(({ result }) => result)
+        : this.#http.post<SeasonRenewalResult>(path, options);
     return request.then((result) => ({ ...result, ...metadata }));
   }
 }

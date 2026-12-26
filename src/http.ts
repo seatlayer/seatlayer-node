@@ -29,7 +29,7 @@ export interface ClientOptions {
   secretKey: string;
   /** Override for self-hosted or staging. Defaults to the public API. */
   baseUrl?: string;
-  /** The most times one call is sent, the first included. Default 4. `1` turns repeats off. */
+  /** The most times one call is sent, the first included. Default 5. `1` turns repeats off. */
   maxRetries?: number;
   /** The time limit of one try, in ms. Default 30_000. The first try of a read gets at most 5_000. */
   timeoutMs?: number;

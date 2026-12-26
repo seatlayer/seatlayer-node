@@ -225,6 +225,35 @@ describe('a booking', () => {
     // Without a lost try the answer is passed on as it is.
     await expect(sdk.inventory.book('ev_1', params)).resolves.toMatchObject({ booked: [], alreadyBooked: ['A-1'] });
   });
+
+  it.each<[string, (sdk: SeatLayer) => Promise<unknown>]>([
+    ['a season booking', (sdk) => sdk.seasons.bookSeasonHold('sea_1', 'sop_1', {
+      bookActionId: 'book-1', bookingRef: 'order-1',
+    })],
+    ['a season cancel', (sdk) => sdk.seasons.cancelSeasonBooking('sea_1', 'book-1', {
+      cancelActionId: 'cancel-1', bookingRef: 'order-1', planActivationId: 'pa_1', rightDisposition: 'release',
+    })],
+    ['a renewal', (sdk) => sdk.seasons.commitSeasonRenewalOffer('sea_1', 'sro_1', {
+      commitActionId: 'commit-1', orderRef: 'order-1', bookingRef: 'order-1', planActivationId: 'pa_1',
+    })],
+    ['a run booking', (sdk) => sdk.performanceGroups.bookPerformanceGroupHold('pg_1', 'pgh_1', {
+      bookActionId: 'book-1', bookingRef: 'order-1',
+    })],
+  ])('%s goes out again under its action id', async (_name, call) => {
+    recordWaits();
+    const { sdk, sent } = sdkWith(['lost', { status: 503, body: { error: 'temporarily_unavailable' } }, { status: 200, body: {} }]);
+    await call(sdk);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
+  });
+
+  it('a changed deadline of a renewal is sent once', async () => {
+    recordWaits();
+    const { sdk, sent } = sdkWith(['lost', { status: 200, body: {} }]);
+    await expect(sdk.seasons.extendSeasonRenewalOffer('sea_1', 'sro_1', 1)).rejects.toBeInstanceOf(SeatLayerConnectionError);
+    expect(sent).toHaveLength(1);
+  });
 });
 
 describe('against a real socket', () => {
