@@ -1,6 +1,23 @@
 import type { HttpClient } from '../http.js';
 import type { DesignerSession, ManageCapability, ManageSession } from '../types.js';
 
+/** Something named by your own id. It is made, with `name`, when there is none yet. */
+export interface DesignerOwnId {
+  externalRef: string;
+  /** Left out: the `externalRef` is the name. */
+  name?: string;
+}
+
+/** The workspace of a designer session: SeatLayer's id or your own, one of the two. */
+export type DesignerWorkspace =
+  | { workspaceId: string; workspace?: undefined }
+  | { workspace: DesignerOwnId; workspaceId?: undefined };
+
+/** The chart of a designer session: SeatLayer's id or your own, one of the two. */
+export type DesignerChart =
+  | { chartId: string; chart?: undefined }
+  | { chart: DesignerOwnId; chartId?: undefined };
+
 /**
  * Short-lived, origin-bound browser tokens.
  *
@@ -53,11 +70,10 @@ export class Sessions {
 
   /**
    * Mint a designer-session token so an organiser can edit a chart inside your
-   * own UI. Requires a chartId that already exists — create or copy one first.
+   * own UI. Name the workspace and the chart by SeatLayer's ids, or by your own
+   * with `workspace` and `chart`: the first call with a new id makes them.
    */
-  createDesignerSession(params: {
-    workspaceId: string;
-    chartId: string;
+  createDesignerSession(params: DesignerWorkspace & DesignerChart & {
     allowedOrigin: string;
     authority?: 'read-only' | 'edit' | 'publish';
     canPublish?: boolean;

@@ -21,7 +21,11 @@ export interface Order {
   status: OrderStatus;
   kind: 'event' | 'season' | 'renewal' | 'box_office';
   eventKey: string | null;
+  /** The event the order is for; null on a season order. */
+  event?: { name: string; startsAt: number | null; venue: string | null; [key: string]: unknown } | null;
   seasonKey: string | null;
+  /** The season, on a season sale or a renewal; otherwise null. */
+  season?: { name: string; [key: string]: unknown } | null;
   /** A season order's own id, or the reference a renewal was offered to; null for event and box office orders. */
   holderRef: string | null;
   /** The customer the order belongs to once its buyer has signed in; otherwise null. */

@@ -561,6 +561,20 @@ describe('Season organizer resource', () => {
         body: { prices: [{ categoryKey: 'A', unitPrice: 12_000 }], currency: 'GBP' }, idempotencyKey: 'prices-1',
       },
       {
+        name: 'listSeasonStandingAreas',
+        run: (sdk) => sdk.seasons.listSeasonStandingAreas('sea_a/b'),
+        method: 'GET', path: '/v1/seasons/sea_a%2Fb/standing-areas',
+      },
+      {
+        name: 'replaceSeasonStandingAreas',
+        run: (sdk) => sdk.seasons.replaceSeasonStandingAreas('sea_a/b', {
+          areas: [{ areaId: 'north_terrace', maxPlaces: 250 }, { areaId: 'south_terrace' }],
+        }, { idempotencyKey: 'areas-1' }),
+        method: 'PUT', path: '/v1/seasons/sea_a%2Fb/standing-areas',
+        body: { areas: [{ areaId: 'north_terrace', maxPlaces: 250 }, { areaId: 'south_terrace' }] },
+        idempotencyKey: 'areas-1',
+      },
+      {
         name: 'listSeasonPrices',
         run: (sdk) => sdk.seasons.listSeasonPrices('sea_a/b'),
         method: 'GET', path: '/v1/seasons/sea_a%2Fb/prices',
@@ -1265,7 +1279,7 @@ describe('Season organizer resource', () => {
     expect((error as SeatLayerValidationError).body.maxRows).toBe(43);
   });
 
-  it('exposes exactly 90 season operations (87 + the 3 season seats calls), plus the polling helpers and the import alias', () => {
+  it('exposes exactly 92 season operations, plus the polling helpers and the import alias', () => {
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stubFetch([]).fetch });
     const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(sdk.seasons))
       .filter((name) => name !== 'constructor');
@@ -1273,7 +1287,7 @@ describe('Season organizer resource', () => {
     expect(helpers.sort()).toEqual([
       'importSeasonHolders', 'waitForSeasonBooking', 'waitForSeasonLifecycle', 'waitForSeasonRenewal',
     ]);
-    expect(methods.length - helpers.length).toBe(90);
+    expect(methods.length - helpers.length).toBe(92);
   });
 
   it('types CSV exports as text and the 204 plan delete as void', () => {

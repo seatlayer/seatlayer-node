@@ -634,6 +634,37 @@ export interface SeasonPackagePriceInput {
   unitPrice: number;
 }
 
+/** A standing area of the season's floor plan that sells place by place. */
+export interface SeasonStandingArea {
+  areaId: string;
+  label: string;
+  /** The area's category: its package price is the price of one place. */
+  categoryKey: string;
+  /** Every place in the area. */
+  places: number;
+  /** The most places a season can sell here: wheelchair places stay with single tickets. */
+  seasonPlaces: number;
+  inSeason: boolean;
+  /** Your limit for the season; null for none. */
+  maxPlaces: number | null;
+  [key: string]: unknown;
+}
+
+export interface SeasonStandingAreaList {
+  seasonKey: string;
+  areas: SeasonStandingArea[];
+  /** True once the season's seats are set aside: the areas cannot change after that. */
+  locked: boolean;
+  [key: string]: unknown;
+}
+
+/** One area of a `replaceSeasonStandingAreas` list. */
+export interface SeasonStandingAreaInput {
+  areaId: string;
+  /** The most places the season may sell here. Leave out for no limit. */
+  maxPlaces?: number | null;
+}
+
 export interface SeasonPackagePrices {
   planKey: string;
   currency: string;
@@ -1656,6 +1687,28 @@ export class Seasons {
     return this.#http.mutationWithHeaderReplay(
       'PUT',
       `/v1/seasons/${pathPart(seasonKey)}/plans/${pathPart(planKey)}/prices`,
+      { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
+    );
+  }
+
+  /** List the floor plan's standing areas and which of them the Season sells. */
+  listSeasonStandingAreas(seasonKey: string): Promise<SeasonStandingAreaList> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/standing-areas`);
+  }
+
+  /**
+   * Choose the standing areas a Season sells. An area left out stops selling for
+   * the Season; places already sold stay sold. Retried safely with one
+   * Idempotency-Key.
+   */
+  replaceSeasonStandingAreas(
+    seasonKey: string,
+    params: { areas: SeasonStandingAreaInput[] },
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<SeasonStandingAreaList> {
+    return this.#http.mutationWithHeaderReplay(
+      'PUT',
+      `/v1/seasons/${pathPart(seasonKey)}/standing-areas`,
       { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
     );
   }

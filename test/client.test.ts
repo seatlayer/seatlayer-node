@@ -529,6 +529,18 @@ describe('sessions', () => {
     expect(created.session.token).toBe('dse_once');
     expect(JSON.parse(call(0).body)).toMatchObject({ mode: 'safe', authority: 'edit' });
   });
+
+  it('names the workspace and the chart by your own ids', async () => {
+    const { sdk, call } = client([{ status: 201, body: { session: { token: 'dse_once' } } }]);
+    const request = {
+      workspace: { externalRef: 'club_42', name: 'City Rovers' }, chart: { externalRef: 'main-ground' },
+      allowedOrigin: 'https://designer.example',
+    };
+
+    await sdk.sessions.createDesignerSession(request);
+
+    expect(JSON.parse(call(0).body)).toEqual(request);
+  });
 });
 
 describe('sales channels', () => {
