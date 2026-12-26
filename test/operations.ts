@@ -36,6 +36,8 @@ export interface OperationCase {
   body?: unknown;
   /** A caller key, 'generated' for a header-replay call without one, or absent for no header. */
   idempotencyKey?: string;
+  /** True for a hold, whose body carries a key made for that call. */
+  holdKey?: boolean;
   response?: StubResponse;
   /** When present, the resolved value must equal this. */
   returns?: unknown;
@@ -56,6 +58,10 @@ export async function expectOperations(cases: OperationCase[]) {
     expect(`${entry.name}: ${call.init.method} ${url.pathname}${url.search}`)
       .toBe(`${entry.name}: ${entry.method} ${entry.path}`);
     const sent = call.init.body === undefined ? undefined : JSON.parse(call.init.body as string);
+    if (entry.holdKey) {
+      expect(sent.idempotencyKey, `${entry.name} makes a key for the hold`).toMatch(GENERATED_KEY);
+      delete sent.idempotencyKey;
+    }
     expect(sent, `${entry.name} body`).toEqual(entry.body);
     if (entry.idempotencyKey === undefined) {
       expect(headers['Idempotency-Key'], `${entry.name} sends no Idempotency-Key`).toBeUndefined();

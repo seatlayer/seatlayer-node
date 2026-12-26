@@ -266,6 +266,8 @@ export interface SeasonHolderImportRow {
   priorPlanActivationId: string;
   priorContractRef: string;
   labels: string[];
+  /** The number of guests of each table among `labels`, by label. Needed for a table sold for a number of guests. */
+  guests?: Record<string, number> | null;
   existingBookingRef?: string | null;
   /** Where the holder's renewal emails go. */
   holderEmail?: string | null;
@@ -297,6 +299,8 @@ export interface SeasonRenewalOffer {
   holderRef: string;
   successorPlanActivationId: string;
   labels: string[];
+  /** How many guests each whole table among `labels` is for, by label. */
+  guests?: Record<string, number>;
   state: 'offered' | 'intent_received' | 'committing' | 'renewed'
     | 'declined' | 'lapsed' | 'released' | 'partial_terminal';
   deadlineAt: number;
@@ -344,6 +348,8 @@ export interface SeasonRenewalQuote {
   /** One line per seat, for the whole package. */
   lines: Array<{
     label: string; category: string | null; priceTypeKey: string; amountMinor: number;
+    /** For a whole table: how many guests it is renewed for. */
+    guests?: number;
     [key: string]: unknown;
   }>;
   performances: Array<{ eventKey: string; name: string; startsAt: number | null; [key: string]: unknown }>;
@@ -632,6 +638,60 @@ export interface SeasonPackagePriceInput {
   priceTypeKey?: SeasonPriceTypeKey;
   /** Minor units. */
   unitPrice: number;
+}
+
+/** A standing area of the season's floor plan that sells place by place. */
+export interface SeasonStandingArea {
+  areaId: string;
+  label: string;
+  /** The area's category: its package price is the price of one place. */
+  categoryKey: string;
+  /** Every place in the area. */
+  places: number;
+  /** The most places a season can sell here: wheelchair places stay with single tickets. */
+  seasonPlaces: number;
+  inSeason: boolean;
+  /** Your limit for the season; null for none. */
+  maxPlaces: number | null;
+  [key: string]: unknown;
+}
+
+export interface SeasonStandingAreaList {
+  seasonKey: string;
+  areas: SeasonStandingArea[];
+  /** True once the season's seats are set aside: the areas cannot change after that. */
+  locked: boolean;
+  [key: string]: unknown;
+}
+
+/** One area of a `replaceSeasonStandingAreas` list. */
+export interface SeasonStandingAreaInput {
+  areaId: string;
+  /** The most places the season may sell here. Leave out for no limit. */
+  maxPlaces?: number | null;
+}
+
+/** A category with tables that one party takes whole. */
+export interface SeasonTableCategory {
+  /** The tables' category: its package price is the price of one guest. */
+  categoryKey: string;
+  label: string;
+  /** How many tables the category has. */
+  tables: number;
+  minGuests: number;
+  maxGuests: number;
+  /** True when every table sells for all its chairs; false when some sell for a number of guests. */
+  whole: boolean;
+  inSeason: boolean;
+  [key: string]: unknown;
+}
+
+export interface SeasonTableList {
+  seasonKey: string;
+  tables: SeasonTableCategory[];
+  /** True once the season's seats are set aside: the choice cannot change after that. */
+  locked: boolean;
+  [key: string]: unknown;
 }
 
 export interface SeasonPackagePrices {
@@ -930,6 +990,8 @@ export interface SeasonHolder {
   holderEmail: string | null;
   holderRef: string | null;
   labels: string[];
+  /** How many guests each whole table among `labels` is for, by label. */
+  guests?: Record<string, number>;
   packageName: string | null;
   packageId: string | null;
   dates: Array<{ eventKey: string; state: 'active' | 'cancelled' | 'problem'; [key: string]: unknown }>;
@@ -1308,6 +1370,10 @@ export class Seasons {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/holds/${pathPart(operationId)}`);
   }
 
+  /**
+   * Book a held season seat after your payment. `bookActionId` names the
+   * booking, so the SDK sends it again after a lost answer: it is made once.
+   */
   bookSeasonHold(seasonKey: string, operationId: string, params: {
     bookActionId: string; bookingRef: string;
   }): Promise<SeasonBookingResult> {
@@ -1318,6 +1384,7 @@ export class Seasons {
     return this.#booking(`/v1/seasons/${pathPart(seasonKey)}/bookings/${pathPart(actionId)}`, undefined, 'GET');
   }
 
+  /** Cancel a season booking. `cancelActionId` names the cancel, so the SDK sends it again after a lost answer. */
   cancelSeasonBooking(seasonKey: string, actionId: string, params: {
     cancelActionId: string; bookingRef: string; planActivationId: string;
     rightDisposition: 'preserve' | 'release';
@@ -1401,11 +1468,15 @@ export class Seasons {
     );
   }
 
+  /**
+   * Renew after your own payment. `commitActionId` names the renewal, so the
+   * SDK sends it again after a lost answer: it is made once.
+   */
   commitSeasonRenewalOffer(seasonKey: string, offerId: string, params: {
     commitActionId: string; orderRef: string; bookingRef: string; planActivationId: string;
   }): Promise<SeasonRenewalResult> {
     return this.#renewal(
-      `/v1/seasons/${pathPart(seasonKey)}/renewal-offers/${pathPart(offerId)}/commit`, params,
+      `/v1/seasons/${pathPart(seasonKey)}/renewal-offers/${pathPart(offerId)}/commit`, params, 'POST', 'safe',
     );
   }
 
@@ -1651,6 +1722,49 @@ export class Seasons {
     );
   }
 
+  /** List the floor plan's standing areas and which of them the Season sells. */
+  listSeasonStandingAreas(seasonKey: string): Promise<SeasonStandingAreaList> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/standing-areas`);
+  }
+
+  /**
+   * Choose the standing areas a Season sells. An area left out stops selling for
+   * the Season; places already sold stay sold. Retried safely with one
+   * Idempotency-Key.
+   */
+  replaceSeasonStandingAreas(
+    seasonKey: string,
+    params: { areas: SeasonStandingAreaInput[] },
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<SeasonStandingAreaList> {
+    return this.#http.mutationWithHeaderReplay(
+      'PUT',
+      `/v1/seasons/${pathPart(seasonKey)}/standing-areas`,
+      { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
+    );
+  }
+
+  /** List the floor plan's whole tables by category and which of them the Season sells. */
+  listSeasonTables(seasonKey: string): Promise<SeasonTableList> {
+    return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/tables`);
+  }
+
+  /**
+   * Choose the categories whose whole tables a Season sells. An empty list keeps
+   * every whole table for single tickets. Retried safely with one Idempotency-Key.
+   */
+  replaceSeasonTables(
+    seasonKey: string,
+    params: { categoryKeys: string[] },
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<SeasonTableList> {
+    return this.#http.mutationWithHeaderReplay(
+      'PUT',
+      `/v1/seasons/${pathPart(seasonKey)}/tables`,
+      { body: params, idempotencyKey: options.idempotencyKey, signal: options.signal },
+    );
+  }
+
   /** List every package price table for a Season. */
   listSeasonPrices(seasonKey: string): Promise<SeasonPriceList> {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/prices`);
@@ -1825,7 +1939,7 @@ export class Seasons {
 
   /**
    * Make a new renewal link for one holder; the old link stops working. The
-   * URL is shown once and the call is never retried, so a lost response means
+   * URL is shown once and the call is sent once, so a lost response means
    * rotating again.
    */
   rotateSeasonRenewalOfferLink(seasonKey: string, offerId: string): Promise<{ url: string; [key: string]: unknown }> {
@@ -2086,6 +2200,7 @@ export class Seasons {
     return request.then((result) => ({ ...result, ...metadata }));
   }
 
+  /** Reads a booking, or sends one whose action id makes a repeat harmless. */
   #booking(
     path: string,
     body?: unknown,
@@ -2103,7 +2218,7 @@ export class Seasons {
     };
     const request = method === 'GET'
       ? this.#http.get<SeasonBookingResult>(path, { ...options, body: undefined })
-      : this.#http.post<SeasonBookingResult>(path, options);
+      : this.#http.postSafeToRepeat<SeasonBookingResult>(path, options).then(({ result }) => result);
     return request.then((result) => ({ ...result, ...metadata }));
   }
 
@@ -2111,6 +2226,7 @@ export class Seasons {
     path: string,
     body?: unknown,
     method: 'GET' | 'POST' = 'POST',
+    repeat: 'safe' | 'once' = 'once',
   ): Promise<SeasonRenewalResult> {
     let metadata: Pick<SeasonRenewalResult, 'location' | 'retryAfterSeconds'> = {};
     const options: RequestOptions = {
@@ -2124,7 +2240,9 @@ export class Seasons {
     };
     const request = method === 'GET'
       ? this.#http.get<SeasonRenewalResult>(path, { ...options, body: undefined })
-      : this.#http.post<SeasonRenewalResult>(path, options);
+      : repeat === 'safe'
+        ? this.#http.postSafeToRepeat<SeasonRenewalResult>(path, options).then(({ result }) => result)
+        : this.#http.post<SeasonRenewalResult>(path, options);
     return request.then((result) => ({ ...result, ...metadata }));
   }
 }

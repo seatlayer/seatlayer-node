@@ -3,7 +3,6 @@ import {
   SeatLayer,
   SeatLayerConflictError,
   SeatLayerError,
-  SeatLayerRateLimitError,
   type WebhookEventName,
 } from '../src/index.js';
 import { expectOperations, GENERATED_KEY, stubFetch } from './operations.js';
@@ -275,11 +274,11 @@ describe('Orders resource', () => {
   });
 
   it('types the CSV export as text and never retries a ticket resend', async () => {
-    const stub = stubFetch([{ status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } }]);
+    const stub = stubFetch([{ status: 503, body: { error: 'unavailable' } }]);
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stub.fetch, maxRetries: 3 });
     expectTypeOf(sdk.orders.exportEventOrdersCsv).returns.resolves.toEqualTypeOf<string>();
 
-    await expect(sdk.orders.resendEventOrderTickets('ev_1', 'ord_1')).rejects.toBeInstanceOf(SeatLayerRateLimitError);
+    await expect(sdk.orders.resendEventOrderTickets('ev_1', 'ord_1')).rejects.toMatchObject({ status: 503 });
     expect(stub.calls).toHaveLength(1);
     expect(stub.calls[0]!.init.body).toBeUndefined();
   });

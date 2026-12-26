@@ -327,19 +327,21 @@ export class PerformanceGroups {
   }
 
   /**
-   * Confirm payment on a committed group hold. Keep bookActionId and bookingRef
-   * stable across a retry, then poll retrievePerformanceGroupBooking while the
-   * returned booking is in `book_pending` state.
+   * Confirm payment on a committed group hold. `bookActionId` names the booking,
+   * so the SDK sends it again after a lost answer, and it is made once. Keep both
+   * ids for a call of your own later, and poll retrievePerformanceGroupBooking
+   * while the returned booking is in `book_pending` state.
    */
-  bookPerformanceGroupHold(
+  async bookPerformanceGroupHold(
     performanceGroupKey: string,
     operationId: string,
     params: { bookActionId: string; bookingRef: string },
   ): Promise<{ booking: PerformanceGroupBooking }> {
-    return this.#http.post(
+    const { result } = await this.#http.postSafeToRepeat<{ booking: PerformanceGroupBooking }>(
       `/v1/performance-groups/${encodeURIComponent(performanceGroupKey)}/holds/${encodeURIComponent(operationId)}/book`,
       { body: params },
     );
+    return result;
   }
 
   retrievePerformanceGroupBooking(performanceGroupKey: string, actionId: string): Promise<{

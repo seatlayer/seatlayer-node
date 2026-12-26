@@ -395,26 +395,30 @@ describe('retry', () => {
       .toBe(call(1).headers['Idempotency-Key']);
   });
 
-  it('keeps direct and box-office booking single-attempt even with a supplied key', async () => {
+  it('sends a failed booking again with the same bookingRef and the same supplied key', async () => {
     const { sdk, calls, call } = client([
       { status: 500, body: { error: 'internal' } },
+      { status: 200, body: { ok: true, booked: ['A-1'] } },
       { status: 500, body: { error: 'internal' } },
+      { status: 200, body: { ok: true, booked: ['A-2'] } },
     ]);
 
     await sdk.inventory.book(
       'ev_1',
       { labels: ['A-1'], bookingRef: 'order-1' },
       { idempotencyKey: 'manual-book-1' },
-    ).catch(() => {});
+    );
     await sdk.inventory.boxOfficeBook(
       'ev_1',
       { labels: ['A-2'], bookingRef: 'order-2' },
       { idempotencyKey: 'manual-box-1' },
-    ).catch(() => {});
+    );
 
-    expect(calls).toHaveLength(2);
-    expect(call(0).headers['Idempotency-Key']).toBe('manual-book-1');
-    expect(call(1).headers['Idempotency-Key']).toBe('manual-box-1');
+    expect(calls).toHaveLength(4);
+    expect(call(1).body).toBe(call(0).body);
+    expect(call(3).body).toBe(call(2).body);
+    expect([0, 1, 2, 3].map((index) => call(index).headers['Idempotency-Key']))
+      .toEqual(['manual-book-1', 'manual-book-1', 'manual-box-1', 'manual-box-1']);
   });
 
   it('keeps raw mutations single-attempt because their replay contract is unknown', async () => {
@@ -455,12 +459,12 @@ describe('retry', () => {
     expect(calls).toHaveLength(2);
   });
 
-  it('keeps an unsafe 429 single-attempt, typed, and prefers Retry-After', async () => {
+  it('types a 429 and prefers Retry-After', async () => {
     const { sdk, calls } = client([{
       status: 429,
       body: { error: 'rate_limited', retryAfterSeconds: 99 },
       headers: { 'retry-after': '7', 'x-request-id': 'req_limit_1' },
-    }]);
+    }], { maxRetries: 1 });
 
     const error = await sdk.events.update('ev_1', { name: 'New name' }).catch((e) => e);
 
@@ -524,6 +528,18 @@ describe('sessions', () => {
 
     expect(created.session.token).toBe('dse_once');
     expect(JSON.parse(call(0).body)).toMatchObject({ mode: 'safe', authority: 'edit' });
+  });
+
+  it('names the workspace and the chart by your own ids', async () => {
+    const { sdk, call } = client([{ status: 201, body: { session: { token: 'dse_once' } } }]);
+    const request = {
+      workspace: { externalRef: 'club_42', name: 'City Rovers' }, chart: { externalRef: 'main-ground' },
+      allowedOrigin: 'https://designer.example', person: { externalRef: 'user_42' },
+    };
+
+    await sdk.sessions.createDesignerSession(request);
+
+    expect(JSON.parse(call(0).body)).toEqual(request);
   });
 });
 
@@ -661,7 +677,7 @@ describe('platform inventory contract', () => {
 
     await sdk.inventory.hold('ev_1', callerObject);
 
-    expect(JSON.parse(call(0).body)).toEqual({ labels: ['A-1'] });
+    expect(JSON.parse(call(0).body)).toEqual({ labels: ['A-1'], idempotencyKey: expect.any(String) });
   });
 
   it('requires and preserves the caller-owned bookingRef without commerce fields', async () => {
@@ -875,19 +891,15 @@ describe('templates and ticket releases', () => {
     expect(replay.call(0).headers['Idempotency-Key']).toBe(replay.call(1).headers['Idempotency-Key']);
 
     const update = client([
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
+      { status: 503, body: { error: 'unavailable' } },
     ]);
-    await expect(update.sdk.events.updateTicketReleases('ev_1', [])).rejects.toBeInstanceOf(
-      SeatLayerRateLimitError,
-    );
+    await expect(update.sdk.events.updateTicketReleases('ev_1', [])).rejects.toMatchObject({ status: 503 });
     expect(update.calls).toHaveLength(1);
 
     const close = client([
-      { status: 429, body: { error: 'rate_limited' }, headers: { 'retry-after': '0' } },
+      { status: 503, body: { error: 'unavailable' } },
     ]);
-    await expect(close.sdk.events.closeTicketRelease('ev_1', 'rel_0123456789ab')).rejects.toBeInstanceOf(
-      SeatLayerRateLimitError,
-    );
+    await expect(close.sdk.events.closeTicketRelease('ev_1', 'rel_0123456789ab')).rejects.toMatchObject({ status: 503 });
     expect(close.calls).toHaveLength(1);
   });
 });

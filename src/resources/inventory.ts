@@ -158,19 +158,59 @@ export class Inventory {
     return `/v1/events/${encodeURIComponent(eventKey)}${suffix}`;
   }
 
-  hold(eventKey: string, params: TrustedInventoryAccess & {
+  /**
+   * A hold carries a key of its own in the body, made for this call: the API
+   * answers a second try with the hold the first one made. The caller's
+   * `idempotencyKey` stays the header it always was, which the API reads for
+   * standing places only.
+   */
+  async #sendHold<T>(
+    eventKey: string,
+    suffix: string,
+    options: { body: Record<string, unknown>; idempotencyKey?: string },
+  ): Promise<T> {
+    const path = this.#path(eventKey, suffix);
+    if (options.body.idempotencyKey === undefined) return this.#http.post<T>(path, options);
+    return (await this.#http.postSafeToRepeat<T>(path, options)).result;
+  }
+
+  /**
+   * A booking is made once per `bookingRef`, however often it arrives. When a
+   * try before this answer already made it, `booked` still names its objects.
+   */
+  async #sendBooking(
+    eventKey: string,
+    suffix: string,
+    options: { body: Record<string, unknown>; idempotencyKey?: string },
+  ): Promise<Omit<BookResult, 'bookingRef'>> {
+    const { result, repeated } = await this.#http.postSafeToRepeat<Omit<BookResult, 'bookingRef'>>(
+      this.#path(eventKey, suffix), options,
+    );
+    return repeated && Array.isArray(result.alreadyBooked)
+      ? { ...result, booked: [...result.booked, ...result.alreadyBooked] }
+      : result;
+  }
+
+  /**
+   * Hold objects by label for a short time.
+   *
+   * Safe when an answer gets lost: the SDK sends the same hold again and gets
+   * the one it already made. A call with `replaceHoldId` is sent once.
+   */
+  async hold(eventKey: string, params: TrustedInventoryAccess & {
     labels?: string[];
     selections?: Array<{ label: string; tierId?: string | null; quantity?: number }>;
     /** Overrides the event's checkout window for this hold. */
     ttlMs?: number;
     replaceHoldId?: string;
   }, options: { idempotencyKey?: string } = {}): Promise<HoldResult> {
-    return this.#http.post(this.#path(eventKey, '/hold'), {
+    return this.#sendHold<HoldResult>(eventKey, '/hold', {
       body: {
         labels: params.labels,
         selections: params.selections,
         ttlMs: params.ttlMs,
         replaceHoldId: params.replaceHoldId,
+        idempotencyKey: params.replaceHoldId ? undefined : crypto.randomUUID(),
         channelIds: params.channelIds,
         ignoreChannelRestrictions: params.ignoreChannelRestrictions,
         reason: params.reason,
@@ -184,9 +224,9 @@ export class Inventory {
    *
    * The picker is the same one the buyer widget uses, so a phone order and a
    * web order get the same answer for the same inventory. `qty` above the
-   * server cap is clamped, not rejected.
+   * server cap is clamped, not rejected. Safe when an answer gets lost, like `hold`.
    */
-  holdBestAvailable(eventKey: string, params: TrustedInventoryAccess & {
+  async holdBestAvailable(eventKey: string, params: TrustedInventoryAccess & {
     qty: number;
     categoryKey?: string;
     zoneId?: string;
@@ -198,8 +238,9 @@ export class Inventory {
     accessibility?: AccessibilityNeed[];
     ttlMs?: number;
   }, options: { idempotencyKey?: string } = {}): Promise<BestAvailableHoldResult> {
-    return this.#http.post(this.#path(eventKey, '/best-available'), {
+    return this.#sendHold<BestAvailableHoldResult>(eventKey, '/best-available', {
       body: {
+        idempotencyKey: crypto.randomUUID(),
         qty: params.qty,
         categoryKey: params.categoryKey,
         zoneId: params.zoneId,
@@ -283,14 +324,18 @@ export class Inventory {
     return this.#http.get(this.#path(eventKey, `/holds/${encodeURIComponent(holdId)}`));
   }
 
-  /** Free a hold early. Requires both the labels and the hold id. */
-  release(eventKey: string, params: { labels: string[]; holdId: string }): Promise<{
+  /**
+   * Free a hold early. Requires both the labels and the hold id. Sent again
+   * when an answer gets lost: `released` is then empty if the first try had
+   * already freed them.
+   */
+  async release(eventKey: string, params: { labels: string[]; holdId: string }): Promise<{
     ok: true;
     released: string[];
   }> {
-    return this.#http.post(this.#path(eventKey, '/release'), {
+    return (await this.#http.postSafeToRepeat<{ ok: true; released: string[] }>(this.#path(eventKey, '/release'), {
       body: { labels: params.labels, holdId: params.holdId },
-    });
+    })).result;
   }
 
   async book(eventKey: string, params: TrustedInventoryAccess & {
@@ -306,7 +351,7 @@ export class Inventory {
     blockRef?: string;
   }, options: { idempotencyKey?: string } = {}): Promise<BookResult> {
     const bookingRef = normalizedBookingRef(params.bookingRef);
-    const result = await this.#http.post<Omit<BookResult, 'bookingRef'>>(this.#path(eventKey, '/book'), {
+    const result = await this.#sendBooking(eventKey, '/book', {
       body: {
         labels: params.labels,
         holdId: params.holdId,
@@ -327,7 +372,7 @@ export class Inventory {
     bookingRef: string;
   }, options: { idempotencyKey?: string } = {}): Promise<BookResult> {
     const bookingRef = normalizedBookingRef(params.bookingRef);
-    const result = await this.#http.post<Omit<BookResult, 'bookingRef'>>(this.#path(eventKey, '/box-book'), {
+    const result = await this.#sendBooking(eventKey, '/box-book', {
       body: { labels: params.labels, bookingRef },
       idempotencyKey: options.idempotencyKey,
     });
