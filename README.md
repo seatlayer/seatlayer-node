@@ -51,6 +51,17 @@ npm install @seatlayer/server
 
 Requires Node 20.19.4 or newer. No runtime dependencies.
 
+### Versions
+
+From 1.0.0 on, a 1.x update can add calls, options and answer fields, but it never removes or
+renames one, so your code keeps working. An update may drop a Node.js version that its makers no
+longer support.
+
+**Coming from 0.x?** Set `"@seatlayer/server": "^1.0.0"` in your `package.json`. A range such as
+`^0.13.0` does not reach it. The
+[changelog](https://github.com/seatlayer/seatlayer-node/blob/main/CHANGELOG.md) says what to check
+in your code.
+
 ## Quick start
 
 ```ts
