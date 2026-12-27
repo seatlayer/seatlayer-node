@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.0.0 (2026-12-27)
+
+- The first stable version. From here on, a 1.x update can add calls, options and answer fields,
+  but it never removes or renames one.
+- Coming from 0.13.0, your code needs no change, unless it uses one of the old names below. From an
+  older version, read the notes of the versions in between.
+- New: ten calls for the sales channels of a season, which keep the same seats on every date for
+  members, a sponsor or your own shop. `seasons.createSeasonChannel` makes one,
+  `seasons.updateSeasonChannelAssignments` gives it seats, and `seasons.createSeasonAccessLink`
+  makes a private link that sells them. Others list, change, give seats back, and end a channel or a
+  link.
+- New: `seasons.createSeasonBuyerAccessSession` takes `channelIds`, the season channels a buyer may
+  take seats from.
+- Removed: old names that had a new one. Change the name, and nothing else in your code.
+
+  | Old name | New name |
+  | --- | --- |
+  | `seasons.importSeasonHolders` | `seasons.createSeasonHolderImport` |
+  | `BookBestAvailableResult` | `BestAvailableBookResult` |
+  | `ChannelReportResult` | `ChannelReportEnvelope` |
+  | `EventReportResult` | `EventReportEnvelope` |
+  | `InventoryAccessScope` | `TrustedInventoryAccess` |
+  | `InventoryBooking` | `InventoryBookingRecord` |
+  | `InventoryBookingsPage` | `InventoryBookingPage` |
+  | `InventoryBookingsQuery` | `InventoryBookingListOptions` |
+  | `ReportAccessibilityRow` | `EventReportAccessibility` |
+  | `ReportByStatus` | `ReportStatusCounts` |
+  | `ReportCategoryMeta` | `EventReportEnvelope['categories'][number]` |
+  | `ReportCategoryRow` | `EventReportCategory` |
+  | `ReportSectionRow` | `EventReportSection` |
+  | `ReportWheelchairProvisionRow` | `EventReportWheelchairProvision` |
+  | `RetrieveHoldResult` | `HoldInspection` |
+
+  All but the first are TypeScript types.
+
 ## 0.13.0 (2026-12-26)
 
 - Stronger when the API is slow or away for a moment. A call is sent up to five times (was three),
