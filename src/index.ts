@@ -330,7 +330,6 @@ export type {
   ChannelPriceOverride,
   ChannelReport,
   ChannelReportEnvelope,
-  ChannelReportResult,
   ChannelReportRow,
   ChannelState,
   ChannelWithCounts,

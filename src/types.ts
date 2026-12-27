@@ -300,9 +300,6 @@ export interface TrustedInventoryAccess {
   reason?: string;
 }
 
-/** @deprecated Use `TrustedInventoryAccess`. */
-export interface InventoryAccessScope extends TrustedInventoryAccess {}
-
 export interface HoldSelection {
   label: string;
   tierId?: string | null;
@@ -344,9 +341,6 @@ export interface HoldBestAvailableParams extends TrustedInventoryAccess {
   accessibility?: AccessibilityNeed[];
   ttlMs?: number;
 }
-
-/** @deprecated Use `HoldInspection`. */
-export type RetrieveHoldResult = HoldInspection;
 
 export type BookParams = TrustedInventoryAccess & {
   bookingRef: string;
@@ -426,9 +420,6 @@ export interface InventoryBookingRecord {
   [key: string]: unknown;
 }
 
-/** @deprecated Use `InventoryBookingRecord`. */
-export type InventoryBooking = InventoryBookingRecord;
-
 export interface InventoryBookingActivity {
   id: number;
   action: 'book' | 'replay' | 'partial_cancel' | 'cancel' | 'reconcile';
@@ -443,16 +434,6 @@ export interface InventoryBookingPage {
   bookings: InventoryBookingRecord[];
   nextCursor: string | null;
 }
-
-export interface InventoryBookingsQuery {
-  q?: string;
-  state?: InventoryBookingState;
-  cursor?: string;
-  limit?: number;
-}
-
-/** @deprecated Use `InventoryBookingPage`. */
-export type InventoryBookingsPage = InventoryBookingPage;
 
 export interface InventoryBookingDetail {
   booking: InventoryBookingRecord;
@@ -522,20 +503,6 @@ export interface EventReportEnvelope {
   source?: 'snapshot' | 'object';
 }
 
-/** Compatibility names retained from 0.2.0. */
-export interface ReportByStatus extends ReportStatusCounts {}
-export interface ReportCategoryRow extends EventReportCategory {}
-export interface ReportSectionRow extends EventReportSection {}
-export interface ReportAccessibilityRow extends EventReportAccessibility {}
-export interface ReportWheelchairProvisionRow extends EventReportWheelchairProvision {}
-export interface ReportCategoryMeta {
-  key: string;
-  label: string;
-  color: string;
-  price: number;
-}
-export interface EventReportResult extends EventReportEnvelope {}
-
 export interface EventLogEntry {
   id: number;
   at: number;
@@ -576,9 +543,6 @@ export interface BestAvailableBookResult {
   /** Too few other seats were free: the pick holds a wheelchair space or companion seat nobody asked for. */
   onlyWheelchairPlacesLeft?: true;
 }
-
-/** @deprecated Use `BestAvailableBookResult`. */
-export type BookBestAvailableResult = BestAvailableBookResult;
 
 export interface UnbookResult {
   ok: true;

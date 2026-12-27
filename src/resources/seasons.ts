@@ -1483,15 +1483,6 @@ export class Seasons {
     });
   }
 
-  /** @deprecated Use createSeasonHolderImport, which matches the public operation id. */
-  importSeasonHolders(
-    seasonKey: string,
-    params: { successorPlanActivationId: string; dryRun?: boolean; rows: SeasonHolderImportRow[] },
-    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
-  ): Promise<{ import: SeasonHolderImport }> {
-    return this.createSeasonHolderImport(seasonKey, params, options);
-  }
-
   retrieveSeasonHolderImport(seasonKey: string, importId: string): Promise<{ import: SeasonHolderImport }> {
     return this.#http.get(`/v1/seasons/${pathPart(seasonKey)}/imports/${pathPart(importId)}`);
   }

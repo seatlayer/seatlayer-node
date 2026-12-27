@@ -233,9 +233,6 @@ export interface ChannelReportEnvelope {
   event: EventMeta;
 }
 
-/** @deprecated Use `ChannelReportEnvelope`. */
-export type ChannelReportResult = ChannelReportEnvelope;
-
 export interface BuyerAccessSessionRecord {
   sessionId: string;
   channelIds: string[];

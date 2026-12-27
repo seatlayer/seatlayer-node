@@ -407,19 +407,6 @@ describe('Season organizer resource', () => {
     expect(stub.responses).toHaveLength(0);
   });
 
-  it('keeps the pre-freeze importSeasonHolders alias source-compatible', async () => {
-    const stub = stubFetch([{ status: 201, body: { import: { importId: 'shi_1' } } }]);
-    const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stub.fetch });
-
-    await sdk.seasons.importSeasonHolders('sea_1', {
-      successorPlanActivationId: 'spa_1', rows: [],
-    }, { idempotencyKey: 'legacy-import-1' });
-
-    expect(new URL(stub.calls[0]!.url).pathname).toBe('/v1/seasons/sea_1/imports');
-    expect((stub.calls[0]!.init.headers as Record<string, string>)['Idempotency-Key'])
-      .toBe('legacy-import-1');
-  });
-
   it('maps S06 amendments, operations, support, replay, audit, and export without widening retry authority', async () => {
     const amendment = {
       amendmentId: 'sam_a/b', revision: 1, eventKey: 'ev_a/b', kind: 'reschedule',
@@ -1348,13 +1335,13 @@ describe('Season organizer resource', () => {
     expect((error as SeatLayerValidationError).body.maxRows).toBe(43);
   });
 
-  it('exposes exactly 104 season operations, plus the polling helpers and the import alias', () => {
+  it('exposes exactly 104 season operations, plus the polling helpers', () => {
     const sdk = new SeatLayer({ secretKey: 'sk_test_abc', fetch: stubFetch([]).fetch });
     const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(sdk.seasons))
       .filter((name) => name !== 'constructor');
-    const helpers = methods.filter((name) => name.startsWith('waitFor') || name === 'importSeasonHolders');
+    const helpers = methods.filter((name) => name.startsWith('waitFor'));
     expect(helpers.sort()).toEqual([
-      'importSeasonHolders', 'waitForSeasonBooking', 'waitForSeasonLifecycle', 'waitForSeasonRenewal',
+      'waitForSeasonBooking', 'waitForSeasonLifecycle', 'waitForSeasonRenewal',
     ]);
     expect(methods.length - helpers.length).toBe(104);
   });
